@@ -17,3 +17,8 @@ Small runnable scripts and proofs-of-concept that have started to take shape.
   classes, searches by name, and disassembles one method (strings, fields, calls, branches).
   Exists because framework jars ship uncompressed dex and the usual RE suites want a JVM;
   contains the `35c` operand-order trap that makes registers look impossible when wrong.
+- [`lsposed_scope.sh`](./lsposed_scope.sh) — enables an Xposed module and scopes it to one or
+  more packages by writing LSPosed's own SQLite (`modules`, `scope`), then reinstalls the APK
+  so the daemon re-reads the list. Idempotent, refuses package names it cannot quote safely,
+  and exists because "enabled, scoped, and never logged as loading" is a cache, not a bug.
+

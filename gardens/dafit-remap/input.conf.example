@@ -1,0 +1,20 @@
+# mpv: what PageUp/PageDown mean once the watch sends them.
+#
+# mpv's compiled-in default for PGDWN/PGUP is chapter navigation, which answers
+# "Chapter: (unavailable)" on almost every file (chapters are container metadata
+# that rips and audiobooks carry, not scene detection). Playlist navigation is
+# almost always the useful meaning for a remote-control button.
+#
+# Place at: /storage/emulated/0/Android/data/is.xyz.mpv/files/input.conf
+# (mpv-android also has an in-app "Edit input.conf" button.)
+
+PGDWN playlist-next
+PGUP  playlist-prev
+
+# chapter navigation kept, one modifier away
+Ctrl+PGDWN add chapter 1
+Ctrl+PGUP  add chapter -1
+
+# if you would rather scrub than skip, replace the first pair with:
+# PGDWN seek 10
+# PGUP  seek -10

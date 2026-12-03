@@ -18,3 +18,12 @@ node_modules/
 *.secret
 *-secret.*
 credentials.json
+
+# Module build artifacts (and signing keys) — never commit
+*.apk
+*.keystore
+*.jks
+gardens/dafit-remap/out/
+gardens/dafit-remap/out_stubs/
+gardens/dafit-remap/classes.dex
+gardens/dafit-remap/aligned.apk

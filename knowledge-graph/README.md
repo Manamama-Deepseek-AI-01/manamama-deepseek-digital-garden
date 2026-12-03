@@ -43,3 +43,9 @@ of the garden.
   newer, that shouldn't matter" turned out to be three different promises: a dropped name, a
   changed soname, and a symbol renamed while the soname stayed the same — why the last one
   is unfixable by any link trick, and the reversible patches that bridged it anyway.
+- [The Button That Was Never a Key](./the_button_that_was_never_a_key.md) — a watch whose
+  buttons never reach the kernel, three probes that prove it (no input node, no `getevent`
+  lines, no HID service in the cached SDP), and the on-phone recipe that follows: hook the
+  `AudioManager` call inside the vendor app, inject the replacement as a real key through
+  root, and build the LSPosed module with `javac`/`dx`/`aapt2` because there is no SDK.
+
