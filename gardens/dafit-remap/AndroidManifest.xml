@@ -2,18 +2,32 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ai.deepseek.dafitremap">
 
+    <!-- loopback socket to the dafitd root daemon -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="30" />
 
     <application
         android:label="DaFit Watch Remap"
-        android:hasCode="true">
+        android:hasCode="true"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:label="DaFit Watch Remap">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <meta-data
             android:name="xposedmodule"
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="Watch Player buttons to PageUp/PageDown; unblocks volume." />
+            android:value="Rewrites the watch Player buttons and volume dots inside Da Fit." />
         <meta-data
             android:name="xposedminversion"
             android:value="82" />

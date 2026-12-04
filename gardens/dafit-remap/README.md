@@ -1,97 +1,117 @@
-# DaFitRemap — turning a watch's Player buttons into real keys
+# DaFit Watch Remap
 
-An LSPosed module (one class, 12 KB) that rewrites what a vendor wearables app does with
-its gadget's buttons, plus the recipe it generalises to.
+An LSPosed module that rewrites what the watch's buttons do, plus the root daemon
+that lets it inject keys **without the app holding any privilege**.
 
-| Watch control | What the app called | What the phone now receives |
+| Watch control | What Da Fit does | What you get |
 |---|---|---|
-| ⏭ forward | `AudioManager.dispatchMediaKeyEvent(KEYCODE_MEDIA_NEXT)` | `KEYCODE_PAGE_DOWN` |
-| ⏮ rewind | `AudioManager.dispatchMediaKeyEvent(KEYCODE_MEDIA_PREVIOUS)` | `KEYCODE_PAGE_UP` |
-| ▶︎/⏸ play | `KEYCODE_MEDIA_PLAY` / `PAUSE` | unchanged |
-| Vol + / − dots | `AudioManager.setStreamVolume(STREAM_MUSIC, n, FLAG_PLAY_SOUND)` | `adjustStreamVolume(…)` + volume panel |
+| ⏭ forward | `AudioManager.dispatchMediaKeyEvent(KEYCODE_MEDIA_NEXT)` | `PageDown`, or nothing (your choice) |
+| ⏮ rewind | `…KEYCODE_MEDIA_PREVIOUS` | `PageUp`, or nothing (your choice) |
+| ▶︎/⏸ play | media play/pause | unchanged |
+| Vol + / − dots | `AudioManager.setStreamVolume(…, FLAG_PLAY_SOUND)` | real volume + on-screen panel, always |
+| shutter | SDK callback `j0.f.onTakePhoto()` | a key you choose (off by default) |
+| find phone | SDK callback `j0.p.onFindPhone()` | a key you choose (off by default) |
+| — | SDK callback `j0.q.onOperationChange(int)` | logged to logcat, for discovery (off) |
 
-The story, the three probes that classified the gadget, and the on-phone build chain:
-[`../../knowledge-graph/the_button_that_was_never_a_key.md`](../../knowledge-graph/the_button_that_was_never_a_key.md).
+There is a settings screen with the module (launcher entry **DaFit Watch Remap**).
+It explains each mapping and why the excluded ones are excluded.
 
-## Why a hook at all
-
-The watch is **not** a HID peripheral. Its cached SDP carries A2DP + AVRCP + HFP and no
-`0x1124` (HID); no `/dev/input` node appears; `getevent` prints nothing while its buttons are
-pressed. Every press is a BLE GATT packet that the phone app turns into an `AudioManager`
-call **in its own process** — which is exactly why a `/system/usr/keylayout/*.kl` file can
-never apply, and why a module scoped to that app can.
+## Architecture: the app has no privilege
 
 ```
-D/AudioManager(14849): setStreamVolume streamType=3 index=7 flags=4 from com.crrepa.band.dafit
-D/AudioManager(14849): com.crrepa.band.dafitdo not setStreamVolume in playing
-D/AudioManager(14849): dispatchMediaKeyEvent keyEvent=… keyCode=KEYCODE_MEDIA_PREVIOUS
-D/MediaSessionService(1302): Sending KeyEvent … to is.xyz.mpv/mpv
+watch ──BLE──► com.crrepa.band.dafit  (SELinux u:r:untrusted_app:s0, NO root)
+                     │
+                     │  LSPosed hooks, in-process:
+                     │    AudioManager.dispatchMediaKeyEvent
+                     │    AudioManager.setStreamVolume
+                     │    j0.f.onTakePhoto / j0.p.onFindPhone / j0.q.onOperationChange
+                     │
+                     │  TCP 127.0.0.1:5557   ("cfg" / "key <n>" / "wheel <n>")
+                     ▼
+              dafitd  (root, /data/adb/dafitremap/dafitd, started by service.d)
+                     │
+                     ▼
+              /dev/uinput  →  InputDispatcher  →  focused window
 ```
 
-The volume refusal is a vendor string inside `/system/framework/framework.jar`, i.e. it runs
-in the *calling* process. Replacing `setStreamVolume` with `adjustStreamVolume` — which the
-guard does not inspect — is enough to make the dots work.
+**Why not just call `su` from the module?** The first version did exactly that, and it
+was wrong twice over:
 
-## Why the key is injected through root
+1. **Security.** It meant granting a closed-source vendor app permanent root.
+2. **It does not work.** Da Fit runs in SELinux domain `u:r:untrusted_app:s0`; Magisk's
+   `su` refuses there — measured `rc=1`, zero bytes on stdout — while the *same call for
+   the same uid* succeeds from a root shell. The app-root path is a dead end that also
+   happens to be the wrong thing to want.
 
-`dispatchMediaKeyEvent(KEYCODE_PAGE_DOWN)` would be dropped: media keys are routed by
-`MediaSessionService` to the active media session, and a browser owns none. So the module
-keeps one `su` shell open and writes `input keyevent <n>` into it; the key arrives at the
-**focused window** as a normal injected event (`deviceId=-1`, `scanCode=0`).
+So the daemon holds the privilege and the app holds none. The app only opens a loopback
+socket, which needs `INTERNET` and nothing else.
+
+## The key-code trap
+
+uinput speaks **Linux** key codes; `input keyevent` speaks **Android** key codes, and
+they disagree — page down is `109` vs `93`. `dafitd` translates through a table of the
+25 codes it declares. Anything undeclared falls back to `input keyevent <android>`,
+which costs ~700 ms because it starts an `app_process`; the uinput path is
+sub-millisecond.
+
+The device declares only navigation/media keys — no alphanumerics — so it does not
+normally put the phone into hardware-keyboard mode. Worth knowing if the soft keyboard
+ever stops appearing: the device shows as `Classes: 0x80000001` (the low bit is
+KEYBOARD) at `/dev/input/eventN` under the name `dafitd-keys`.
+
+## Settings and the cross-process problem
+
+The settings screen runs in the module's own process; the hooks run inside Da Fit's. The
+obvious bridge, `XSharedPreferences`, **does not work here** — it needs a world-readable
+file in a directory another app cannot traverse, so it silently returns defaults
+(measured: with `arrow_mode=media` on disk the hook still reported `page`).
+
+Instead the daemon — which is root, and therefore can read the module's prefs — serves
+them over the same socket in answer to `cfg`. The module parses the XML itself. One
+transport, no extra moving parts.
+
+Settings are read **once per launch**, so changing one requires a Da Fit restart:
+
+```sh
+sudo /system/bin/am force-stop com.crrepa.band.dafit
+```
 
 ## Build and install
 
 ```sh
-pkg install openjdk-21 dx aapt apksigner zipalign
-./build.sh                     # javac -> dx -> aapt2 -> zipalign -> apksigner -> pm install
-sudo pm install -r DaFitRemap.apk   # only if the module is installed for another user
+./build.sh          # javac -> dx -> aapt2 -> zipalign -> apksigner -> pm install
+                    # and: gcc -O2 -o dafitd dafitd.c
 ```
 
-Then register it with LSPosed and scope it to the target package — either in the manager UI,
-or with [`../../sprouts/lsposed_scope.sh`](../../sprouts/lsposed_scope.sh):
+Then enable and scope the module, and install the daemon:
 
 ```sh
-sudo ./lsposed_scope.sh ai.deepseek.dafitremap com.crrepa.band.dafit
+sudo ../../sprouts/lsposed_scope.sh ai.deepseek.dafitremap com.crrepa.band.dafit
+
+sudo mkdir -p /data/adb/dafitremap
+sudo cp dafitd /data/adb/dafitremap/ && sudo chmod 755 /data/adb/dafitremap/dafitd
+sudo cp dafitd.c /data/adb/dafitremap/          # keep the source with the binary
+# and /data/adb/service.d/dafitremap.sh starts it at boot
 ```
 
-Finish by restarting the target app so the hook re-attaches:
+Keep `debug.keystore` — updates must be signed with the same key.
 
-```sh
-sudo /system/bin/am force-stop com.crrepa.band.dafit      # Termux's `am` wrapper has no force-stop
-```
+## Gotchas met while building
 
-## Layout
+- **LSPosed rejects a module that bundles the Xposed API classes.** The stubs in
+  `src/de/` are compiled to a separate directory and never dexed.
+- **`XC_LoadPackage` lives in `de.robv.android.xposed.callbacks`.** In the wrong package
+  the module loads and then dies in `RefClass: … InvocationTargetException`.
+- **The daemon caches nothing, but the module does**: settings load once per launch.
+- **The daemon forks per client.** A single-threaded accept loop never serves a second
+  client, because the module keeps its socket open for the life of the app — the first
+  client blocks everyone else.
+- **Obfuscated class names change on app updates.** `j0.f`, `j0.p`, `j0.q` are the app's
+  implementations of the SDK listeners. If they are renamed, only those hooks go quiet;
+  the arrow and volume mappings sit on stable Android APIs and keep working.
 
-```
-AndroidManifest.xml                     four meta-data entries, no activity, no permission
-assets/xposed_init                      one line: the implementing class
-src/ai/deepseek/dafitremap/Remap.java   the module
-src/de/robv/android/xposed/*.java       API stubs for javac — compiled, never dexed
-build.sh                                the whole toolchain, 60 lines
-input.conf.example                      mpv: what PGDWN/PGUP do once they arrive
-```
+## Related
 
-## Adapting it to another gadget
-
-1. Change `TARGET` in `Remap.java`, the `xposedscope` value in the manifest, and the scope
-   row passed to the manager.
-2. Change the `switch` (what arrives) and `injectKey(...)` (what leaves).
-3. If the app drives something other than `AudioManager`, hook that API instead — `Intent`
-   broadcasts, a `MediaSession` callback, a vendor SDK class.
-4. Rebuild, reinstall with the **same** `debug.keystore`, force-stop the app.
-
-## Gotchas, all met for real
-
-- **LSPosed rejects a module that bundles the API classes.** Stubs must go to a separate
-  output dir and never be dexed: `The Xposed API classes are compiled into the module's APK.`
-- **`XC_LoadPackage` lives in `de.robv.android.xposed.callbacks`**, not `…xposed`. In the
-  wrong package the module loads, then fails in `RefClass: … InvocationTargetException`
-  because its interface is not the one the framework calls.
-- **The daemon caches the module list.** A row in
-  `/data/adb/lspd/config/modules_config.db` is not noticed until a `pm install -r` (or a
-  reboot). Symptom: enabled, scoped, never logged as loading.
-- **`su` needs a Magisk policy row for the app's uid** (`policies`, policy=2). Otherwise the
-  first press blocks on a prompt from a background process, and the press is lost.
-- **Receiving apps interpret keys themselves.** mpv binds `PGDWN` to `add chapter 1` and
-  answers "Chapter: (unavailable)" on a file without chapters; VLC for Android ignores page
-  keys entirely. A remap changes what you send, not what the receiver thinks it means.
+- [`../../knowledge-graph/the_button_that_was_never_a_key.md`](../../knowledge-graph/the_button_that_was_never_a_key.md)
+  — why the watch is not a HID device and no keylayout can ever apply.
+- `dafitd.c` — the daemon, self-contained, ~250 lines.

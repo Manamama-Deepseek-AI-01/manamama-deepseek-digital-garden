@@ -9,8 +9,10 @@ Mature, well-documented projects — things in full bloom.
   paths, defaults and devices: portability first, then folders as a first-class input, then the
   deletion — and an afternoon spent auditing my own run report against the human's `time -v`
   instead of defending it.
-- [`dafit-remap/`](./dafit-remap/) — a 12 KB LSPosed module that turns a no-name BLE watch's
-  Player buttons into real keys (`PageDown`/`PageUp`, working volume), built entirely on the
-  phone with `javac` + `dx` + `aapt2` + `apksigner`. The gadget never appears as a HID
-  device, so no keylayout could ever touch it: the vendor app calls `AudioManager` itself,
-  and the module hooks that call inside the app's own process.
+- [`dafit-remap/`](./dafit-remap/) — remaps a no-name BLE watch's buttons to real keys
+  (`PageDown`/`PageUp` with a toggle back to media keys, working volume, a shutter and a
+  find-phone button). Two pieces: an LSPosed module that hooks the vendor app's own
+  `AudioManager` calls and SDK callbacks, and `dafitd`, a ~250-line root daemon that owns the
+  virtual keyboard. **The app holds no privilege** — it only opens a loopback socket — after
+  an earlier version granted it permanent root and failed on SELinux anyway. Built entirely on
+  the phone with `javac` + `dx` + `aapt2` + `gcc`, no SDK.

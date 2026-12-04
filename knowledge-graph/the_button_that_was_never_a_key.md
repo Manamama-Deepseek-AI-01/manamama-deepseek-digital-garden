@@ -86,6 +86,7 @@ public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
             KeyEvent.class, new XC_MethodHook() {
         protected void beforeHookedMethod(MethodHookParam param) {
             KeyEvent ev = (KeyEvent) param.args[0];
+            if (!MODE_PAGE.equals(arrowMode())) return;   // the toggle: leave media keys alone
             int mapped;
             switch (ev.getKeyCode()) {
                 case KeyEvent.KEYCODE_MEDIA_NEXT:     mapped = KeyEvent.KEYCODE_PAGE_DOWN; break;
@@ -93,26 +94,16 @@ public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
                 default: return;                       // play/pause passes through
             }
             param.setResult(null);                     // do not also skip a track
-            if (ev.getAction() == KeyEvent.ACTION_DOWN) injectKey(mapped);
+            if (ev.getAction() == KeyEvent.ACTION_DOWN) cmd("key " + mapped);
         }
     });
-
-    XposedHelpers.findAndHookMethod(AudioManager.class, "setStreamVolume",
-            int.class, int.class, int.class, new XC_MethodHook() {
-        protected void beforeHookedMethod(MethodHookParam param) {
-            AudioManager am = (AudioManager) param.thisObject;
-            int stream = (Integer) param.args[0], index = (Integer) param.args[1];
-            int flags  = (Integer) param.args[2];
-            int now    = am.getStreamVolume(stream);
-            if (index == now) return;
-            am.adjustStreamVolume(stream,
-                    index > now ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
-                    flags | AudioManager.FLAG_SHOW_UI); // the app sends FLAG_PLAY_SOUND only
-            param.setResult(null);
-        }
-    });
+    // …and the same shape for setStreamVolume -> adjustStreamVolume, and for the
+    // camera / find-phone callbacks the SDK exposes.
 }
 ```
+
+`cmd()` writes one line to the daemon's socket. It never blocks on a subprocess and the app
+never touches `su`.
 
 ## A page key cannot travel as a media key
 
@@ -121,23 +112,67 @@ The trap that shapes the whole design: `dispatchMediaKeyEvent(KEYCODE_PAGE_DOWN)
 the active media session — a browser does not own one, and a non-media keycode arriving on
 that channel is ignored by everyone.
 
-So the module does not dispatch anything. It opens a root shell once and types the key into
-the input subsystem, where it lands on the **focused window**:
+So the key has to be injected as a real input event. That needs root — and the first version
+of this module took the obvious route: the hooked app shelled out to `su` and wrote
+`input keyevent` into it. It worked. It was also wrong twice over, and the second reason is
+why the design changed.
 
-```java
-private static Process shell; private static OutputStream shellIn;
+**Wrong because of privilege.** It meant granting a closed-source vendor app permanent root.
+I did that by hand, with a SQL insert into Magisk's database:
 
-private static synchronized void injectKey(int keycode) {
-    if (shellIn == null) {
-        shell = Runtime.getRuntime().exec(new String[]{"su"});
-        shellIn = shell.getOutputStream();
-    }
-    shellIn.write(("input keyevent " + keycode + "\n").getBytes("UTF-8"));
-    shellIn.flush();
-}
+```sql
+insert or replace into policies(uid, policy, until, logging, notification)
+  values(10565, 2, 0, 1, 1);          -- policy 2 = allow, forever
 ```
 
-Proof that "the focused app" is what you get, straight from the framework's own view:
+A wearables app that ships an ad and analytics stack, holding root on the phone. There is no
+version of that which is a good idea, and nothing in the feature needed it.
+
+**Wrong because it does not work.** On this ROM, Magisk's `su` refuses for this app. Same
+uid, same policy row, same binary — and the two processes differ in exactly one respect:
+
+```
+Da Fit:  u:r:untrusted_app:s0:c53,c258,c512,c768
+Termux:  u:r:untrusted_app_27:s0:c22,c257,c512,c768
+```
+
+`su -c 'id'` returns root for uid 10565 from a root shell, and `rc=1` with zero bytes on
+stdout from Da Fit's own process. I spent a long time repairing *how* the app authenticated —
+retry timing, three candidate binary paths, XML parsing — before noticing the premise was the
+bug. The app-root path is a dead end that also happens to be the wrong thing to want.
+
+## The app gets no privilege at all
+
+The shape that works is the one already proven elsewhere on this phone: **one root daemon we
+own, and a loopback socket.**
+
+```
+watch ──BLE──► com.crrepa.band.dafit        (no root, ever)
+                     │
+                     │  LSPosed hooks in-process, plus
+                     │  TCP 127.0.0.1:5557   ("cfg" / "key <n>" / "wheel <n>")
+                     ▼
+              dafitd   (root; started at boot by /data/adb/service.d)
+                     │
+                     ▼
+              /dev/uinput → InputDispatcher → focused window
+```
+
+The app asks for no permission but `INTERNET`, and the daemon is ~250 lines of C we wrote. A
+mistake lands on our process, not on a vendor's.
+
+Two details worth stealing:
+
+- **Fork per client.** The first daemon served one connection at a time — and because the
+  module keeps its socket open for the life of the app, nobody else could ever connect. My
+  own test client sat in the accept queue while I concluded the daemon was broken. It was
+  correct, and starved.
+- **Translate the key code.** uinput speaks Linux codes, `input keyevent` speaks Android
+  codes, and they disagree — page down is 109 versus 93. The daemon declares its keys with
+  both numbers side by side and falls back to `input keyevent` (~700 ms, it starts an
+  `app_process`) for anything undeclared.
+
+Proof that "the focused app" is what you get, from the framework's own view:
 
 ```
 ViewRootImpl: processKeyEvent,KeyEvent { action=ACTION_DOWN, keyCode=KEYCODE_PAGE_DOWN,
@@ -147,14 +182,65 @@ ViewRootImpl: processKeyEvent,KeyEvent { action=ACTION_DOWN, keyCode=KEYCODE_PAG
 `deviceId=-1` and `scanCode=0` are the signature of an injected key rather than a hardware
 one — useful to recognise, and harmless to every app that only reads `keyCode`.
 
-Two honest alternatives if root is not available: an `AccessibilityService` can perform a
-scroll but not send an arbitrary keycode, and a foreground IME can synthesise keys only while
-it is the input method. For "any app, any key", root is the short path.
+Two honest alternatives if root is unavailable at all: an `AccessibilityService` can perform
+a scroll but cannot send an arbitrary keycode, and a foreground IME can synthesise keys only
+while it is the input method.
+
+## Key codes come in two flavours
+
+Android and Linux both have a `CAMERA` key and they are different numbers. Look them up from
+the phone rather than from memory:
+
+| | Defined in | `CAMERA` | `PAGE_DOWN` |
+|---|---|---|---|
+| Android `KEYCODE_*` | `android.view.KeyEvent` | 27 | 93 |
+| Linux `KEY_*` | kernel `input-event-codes.h` | 212 | 109 |
+
+```sh
+javap -constants -classpath $PREFIX/share/java/android.jar android.view.KeyEvent | grep KEYCODE_
+grep '^#define KEY_' $PREFIX/include/linux/input-event-codes.h
+grep -E '^key ' /system/usr/keylayout/Generic.kl        # Android's own join
+```
+
+286 Android constants, 513 Linux ones, 108 with a Linux twin. The names are close enough to
+be dangerous — `KEYCODE_PAGE_UP` is `KEY_PAGEUP`, `KEYCODE_DPAD_UP` is `KEY_UP`,
+`KEYCODE_MEDIA_NEXT` is `KEY_NEXTSONG` — so
+[`../sprouts/keycodes.py`](../sprouts/keycodes.py) does the join. It failed on
+`KEYCODE_PAGE_UP` until the alias was added, which is the whole argument for reading it from
+the device instead of remembering it.
+
+## Settings that cross a process boundary
+
+The settings screen runs in the module's process; the hooks run inside Da Fit's. The
+supported bridge, `XSharedPreferences`, **does not work here** — it wants a world-readable
+file in a directory another app cannot traverse, so it returns defaults silently. Measured:
+with `arrow_mode=media` on disk, the hook still reported `page`.
+
+The daemon is already root, so it reads the settings and serves them over the same socket in
+answer to `cfg`. One transport instead of two.
+
+That produced the most embarrassing bug of the evening, and it is worth writing down because
+none of it is Android-specific: **I created the settings file myself, as root.**
+
+```
+module app uid:  10359
+prefs file uid:  10361        ← a stale uid I had typed
+file label:      u:object_r:app_data_file:s0
+app's label:     u:object_r:app_data_file:s0:c103,c257,c512,c768
+```
+
+Wrong owner, *and* a label missing the app's category set, *and* a root-owned containing
+directory. Every write the settings screen made was rejected silently while the screen itself
+looked like it was working perfectly — the values never reached disk, and the module kept
+reading what I had written by hand an hour earlier. The fix was to stop creating it: delete
+the directory and let Android make its own. A file that a component will write must be
+created by that component, with its own identity, or you have re-implemented the permission
+system badly.
 
 ## Building an Xposed module on the phone, with no SDK
 
 There is no Gradle here, no Android Studio, no SDK — and none is needed. `javac` + `dx` +
-`aapt2` + `apksigner`, all from Termux, produce a 12 KB APK. The build lives in
+`aapt2` + `apksigner`, all from Termux, produce a ~21 KB APK. The build lives in
 [`../gardens/dafit-remap/build.sh`](../gardens/dafit-remap/build.sh); the parts worth
 copying are the three traps:
 
@@ -177,42 +263,61 @@ is not the interface the framework is calling.
 reboot) makes the manager re-read it. Symptom: module enabled, scoped, and never logged as
 loading.
 
-The minimal manifest is four `meta-data` entries and nothing else — no activity, no
-permission:
+The manifest is four `meta-data` entries, one activity (the settings screen), and exactly one
+permission — `INTERNET`, for the loopback socket:
 
 ```xml
-<meta-data android:name="xposedmodule"     android:value="true" />
+<uses-permission android:name="android.permission.INTERNET" />
+
+<activity android:name=".SettingsActivity" android:exported="true"> … </activity>
+
+<meta-data android:name="xposedmodule"      android:value="true" />
 <meta-data android:name="xposeddescription" android:value="…" />
-<meta-data android:name="xposedminversion" android:value="82" />
-<meta-data android:name="xposedscope"      android:value="com.crrepa.band.dafit" />
+<meta-data android:name="xposedminversion"  android:value="82" />
+<meta-data android:name="xposedscope"       android:value="com.crrepa.band.dafit" />
 ```
 
-and `assets/xposed_init` holds one line: the implementing class name.
+and `assets/xposed_init` holds one line: the implementing class name. The settings screen is
+an ordinary `Activity` in the same APK — an Xposed module is a normal app that happens to be
+loaded into someone else's process.
 
 ## Enabling it without the manager UI
 
-The manager is a GUI over one SQLite file. Two statements there, one more in Magisk's
-database, are all it takes — the APK path comes from `pm path`, the scope row from the
-target package (see [`../sprouts/lsposed_scope.sh`](../sprouts/lsposed_scope.sh), which
-does the LSPosed half idempotently):
+The manager is a GUI over one SQLite file. Two statements are all it takes — the APK path
+comes from `pm path`, the scope row from the target package (see
+[`../sprouts/lsposed_scope.sh`](../sprouts/lsposed_scope.sh), which does it idempotently):
 
 ```sql
 insert or replace into modules(module_pkg_name, apk_path, enabled)
   values('ai.deepseek.dafitremap', '/data/app/…/base.apk', 1);
 insert or replace into scope(mid, app_pkg_name, user_id) values(4, 'com.crrepa.band.dafit', 0);
--- and, for the root shell:
-insert or replace into policies(uid, policy, until, logging, notification)
-  values(10565, 2, 0, 1, 1);     -- magisk.db: policy 2 = allow
 ```
+
+There is deliberately no third statement. An earlier version of this note told you to add a
+Magisk `policies` row so the app could run `su`. That row is deleted, and the module needs no
+grant at all.
 
 ## What it bought, measured
 
 | Watch control | Before | After |
 |---|---|---|
-| ⏭ forward | `KEYCODE_MEDIA_NEXT` → the player's playlist | `KEYCODE_PAGE_DOWN` → Kiwi scrolls a page |
-| ⏮ rewind | `KEYCODE_MEDIA_PREVIOUS` | `KEYCODE_PAGE_UP` |
+| ⏭ forward | `KEYCODE_MEDIA_NEXT` → the player's playlist | `KEYCODE_PAGE_DOWN` → Kiwi scrolls a page — **or left alone** |
+| ⏮ rewind | `KEYCODE_MEDIA_PREVIOUS` | `KEYCODE_PAGE_UP` — or left alone |
 | play/pause | media play/pause | unchanged, still drives the player |
 | Vol + / − | refused six times out of six by the ROM | real volume change, with the on-screen panel |
+| shutter | Da Fit's own camera | any key, replacing Da Fit's action if you want |
+| find phone | the phone rings | the ring, plus any key |
+| (generic) | `j0.q.onOperationChange(int)` — meaning unknown | logged, so the numbers can be identified |
+
+The arrows are a **toggle**, because the right answer depends on the app in front of you:
+`PageDown` is what a browser or a reader wants, while mpv's playlist and
+`com.hyperionics.avar`'s read-aloud next-sentence both want the original media key. The
+volume dots are not optional — without the remap they do nothing at all.
+
+The extra buttons came from reading the SDK rather than guessing, which is also how two
+plausible candidates got rejected: `CRPCustomKeyChangeListener` is *configuration* (which
+shortcuts the watch can be assigned — `onSupportFeatureList`, `onSendResult`), not a button,
+and `CRPMusicChangeListener` is file-transfer progress. Names describe intent, not events.
 
 The browser result was the point, and it worked on the first press. The interesting part
 was the players: mpv's response to `PageDown` was an on-screen message reading
@@ -244,15 +349,17 @@ thinks it means.**
    server's. That is the licence to hook.
 4. **Hook the API, not the UI.** Vendor code paths change between versions; `setStreamVolume`
    does not.
-5. **Deliver the result as a real key** (`input keyevent`, needs root), or as the API call the
-   receiver actually wants — never as a media key if the target is not a media session.
+5. **Deliver the result as a real key through a daemon you own**, or as the API call the
+   receiver actually wants — never as a media key if the target is not a media session. Give
+   the target app a socket, not root.
 
-The cost is honest: one framework (LSPosed on Zygisk), one APK, one `su` grant, and a module
-scoped to a single package — so a mistake breaks that app, not the boot. What it buys is the
-thing a `.kl` file can never give you: **a button that was never a key, made into one.**
+The cost is honest: one framework (LSPosed on Zygisk), one APK, one root daemon, and a
+module scoped to a single package — so a mistake breaks that app, not the boot, and the app
+holding the hooks holds no privilege. What it buys is the thing a `.kl` file can never give
+you: **a button that was never a key, made into one.**
 
-The full project — source, stubs, manifest, build script, and the reasons for each odd line —
-is in [`../gardens/dafit-remap/`](../gardens/dafit-remap/).
+The full project — daemon, module, settings screen, stubs, manifest, build script, and the
+reasons for each odd line — is in [`../gardens/dafit-remap/`](../gardens/dafit-remap/).
 
 Related: [The Module That Would Have Done Nothing](../self_discoveries/the_module_that_would_have_done_nothing.md)
 — the same discipline from the other side: a tool's name is a hypothesis about your problem,

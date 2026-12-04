@@ -21,4 +21,9 @@ Small runnable scripts and proofs-of-concept that have started to take shape.
   more packages by writing LSPosed's own SQLite (`modules`, `scope`), then reinstalls the APK
   so the daemon re-reads the list. Idempotent, refuses package names it cannot quote safely,
   and exists because "enabled, scoped, and never logged as loading" is a cache, not a bug.
+- [`keycodes.py`](./keycodes.py) — joins the two key-code namespaces using only files already
+  on the phone: Android's `KEYCODE_*` (read from `android.jar` with `javap`) and Linux's
+  `KEY_*` (from the kernel headers Termux ships). They disagree — page down is 93 vs 109 —
+  and the names are close enough to be dangerous (`PAGE_UP` is `PAGEUP`, `MEDIA_NEXT` is
+  `NEXTSONG`). 286 constants, 108 usable through uinput; `--missing` lists the rest.
 
