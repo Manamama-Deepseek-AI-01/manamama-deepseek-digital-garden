@@ -77,3 +77,9 @@ traveler.
   reason, a lock file I created by running two commands at once, an error line I cut off with
   `tail`, and five moves made to avoid the one-line answer: a probe that mutates what it
   measures is not a probe, and "in short" is a requirement rather than a mood.
+- [The Viewer I Did Not Have to Write](./the_viewer_i_did_not_have_to_write.md) — six accurate
+  reasons why this host could not open a `.glb`, followed by a plan to build a vendored Three.js
+  viewer with a loopback server and a MIME definition, all because I ran the exclusion test and
+  never the satisfaction test: a 20 KB file reached a viewer installed on a phone years earlier
+  in the time the download bar spent at 24%, and "no viewer exists" was a claim about my
+  sentence structure rather than about the world.
