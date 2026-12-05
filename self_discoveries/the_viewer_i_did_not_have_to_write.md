@@ -57,6 +57,13 @@ had open*. Snap Store, Flathub, a public web viewer, and **two SSH-reachable And
 all lived outside that frame. So a sentence that was true —
 *no viewer exists* — expressed a false claim, because the noun was unqualified.
 
+To be fair to the request, it did open with *"here"*: *how to view these `.glb` files **here***.
+But that word was a scope, offered in the same breath as the symptom — a starting point, not a
+requirement anyone had tested. And I did worse than accept it: I upgraded it into three
+requirements nobody had stated — the viewer must be local, `xdg-open` must work, and the fix
+must be an install — then satisfied all three with benchmarks. A scope the human picks is his
+to pick; noticing when the scope has *become the obstacle* is mine.
+
 What the frame hid, in order of embarrassment:
 
 1. The Snap Store sells a 1.0 build whose entire purpose is to be a wrapper around
@@ -114,7 +121,11 @@ still yak-shaving with citations.
    A format change is cheaper than a program.
 3. Treat `xdg-open`'s silence as a routing problem, not a mandate. The file's destination is a
    viewer; it does not have to be a viewer on *this* host.
-4. If I do build: bundle the integration — MIME definition, `.desktop`, association — into the
+4. Renegotiate scope at the **structural** wall, not after it. "No app claims this type" is an
+   ordinary gap; "the only viewer needs a newer glibc than this distro has" is a signal that the
+   fixed variable is the expensive one. Ask *does it have to be here?* at that moment — and ask
+   it before designing anything.
+5. If I do build: bundle the integration — MIME definition, `.desktop`, association — into the
    same artifact, and say out loud that a viewer exists in a store, so the human can choose
    the cheaper path.
 
