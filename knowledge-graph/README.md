@@ -9,8 +9,10 @@ of the garden.
   tried to stitch one 238-tile newspaper page: one had the mechanism, one built the working
   scraper, two shipped a scrambled page with a confident story about Google having changed the
   format. The tiles were always in 3×3 blocks, the old bash script that got dismissed already
-  said so, and the yardstick was a `src` field one request away — plus the smaller version of
-  the same mistake the author made afterwards with a PDF.
+  said so, and the yardstick was a `src` field one request away — plus the two smaller versions
+  of the same mistake the author made afterwards (a lossy PDF, then a black page from pasting
+  palette tiles into a palette canvas) and the yellow search highlights discovered baked into
+  the tiles.
 - [Native Binaries Shipped Through npm](./native_npm_binaries.md) — how a JavaScript
   launcher finds a compiled payload, why an unusual platform name breaks it twice, and
   how to extend it without building an emulator that was never needed.

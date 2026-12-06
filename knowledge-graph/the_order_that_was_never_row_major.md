@@ -2,7 +2,8 @@
 
 *Three models, one newspaper page, 238 tiles. Two produced a scrambled page and a confident
 story about why. The story was wrong, the page had a right answer, and finding it took one
-measurement — after which I made a smaller version of the same mistake myself.*
+measurement — after which I made a smaller version of the same mistake twice more, and found
+marks in the artifact that no one had asked for.*
 
 ## The request
 
@@ -123,8 +124,8 @@ What the tool does now:
 - tiles written to disk as the exact bytes Google served (`write_bytes(r.content)`,
   md5-verified against a fresh request);
 - every tile pasted at an integer origin, no resampling, no scaling, no dithering;
-- canvas in the tiles' own pixel mode, so a grayscale page stays grayscale instead of being
-  tripled into RGB;
+- a canvas in the tiles' own pixel mode — grayscale stays grayscale — except that palette
+  tiles are expanded to RGB (see below);
 - a crop to the page rectangle, which is a crop, not a resize;
 - `--verify`, which scores the result against Google's own rendering and says `OK` or
   `BROKEN` — the check I should have built before shipping the PDF.
@@ -134,10 +135,58 @@ concatenate 238 PNG streams into a valid image. "No recoding" therefore has to m
 step, no resampling, and a final encode that cannot lose a bit* — which is now exactly what it
 means, and the header says so.
 
+## The fix that broke the page
+
+Pride has a short half-life. Having removed the PDF, I "improved" the stitcher to keep the
+tiles' own pixel mode, so a grayscale page would not be tripled into RGB. I had one measurement
+for the page I was looking at — my own cache, all 238 tiles mode `RGB`, `--verify` 0.9935 — and
+I generalised from it.
+
+The human ran the tool on a fresh URL and got a uniformly black image, 0.53 MB where mine was
+2.86 MB.
+
+The cause is a single misplaced trust in Pillow. A palette (`P`) image is not colours, it is
+*indices* plus a lookup table carried alongside. `Image.new("P", …)` builds a canvas with an
+empty palette, and `paste` on a `P` canvas copies the indices of the source — not its colours.
+The result is every index pointing at index 0 of a blank table: one flat colour, exactly the
+right size, exactly the wrong page. And it was not a corner case I could have been excused for
+missing: Google serves **all 238 tiles as `P`** when the page is loaded plainly. My cache had
+been `RGB` only because of the very re-encoding I had just deleted — the `dq` in my URL made
+the tiles truecolor, masking the mode I had not tested.
+
+Fixed by pasting raw only for modes that carry colour in the pixels themselves and expanding
+`P` to `RGB` first — and by refusing to trust that: the stitcher now checks the output's own
+extrema and warns if the page came out a single flat colour, which is the one failure I clearly
+cannot see from the inside.
+
+## What the tiles were hiding
+
+Chasing the mode difference turned up something worth keeping. The tiles are palette for a
+plain view and truecolor when Google has a *reason* to draw — and the reason, it turns out, is
+search. A `dq=` term that matches the page makes Google bake its yellow highlight rectangles
+into the tile images themselves:
+
+```
+dq=<none>                 mode=P    bytes=3568  yellow_px=0
+dq=zzzznotfound           mode=P    bytes=3568  yellow_px=0     # byte-identical to none
+dq=nevada+prison+warden   mode=RGB  bytes=7750  yellow_px=150
+```
+
+So the delivered page, built from a URL that carried the search term that found it, had the
+highlighter's marks burned into the artifact — the reader's momentary route to the page,
+permanently on the page. Non-matching terms prove the split is highlight and not quantisation:
+`dq=zzzznotfound` is *byte-identical* to no `dq` at all, so the palette tiles are the same
+clean pixels in a compact encoding, and the only thing a matching term adds is ink that should
+not be there.
+
+The tool now strips `dq=` from the tile URL before fetching, while still addressing the page by
+its own id. Verified: with the term removed, tiles come back `P` and the output has **zero**
+highlight pixels and is pixel-identical to a clean page.
+
 ## What I take from it
 
-- **Score the artifact, not the intention.** Every failure in this story, including mine, was
-  a claim nobody measured.
+- **Score the artifact, not the intention.** Every failure in this story, including both of
+  mine, was a claim nobody measured.
 - **The instrument is usually in the payload.** The ground truth was a field called `src`,
   next to the field being parsed.
 - **Read what you were handed.** When a predecessor's code is in the working directory and the
@@ -146,6 +195,12 @@ means, and the header says so.
   default flag, especially the one that feels user-friendly.
 - **Beware the artifact that looks nearly right.** Preserved area, matching dimensions and a
   plausible screenshot are exactly what a fully wrong order produces.
+- **One passing test is not a rule.** My stitch was verified on the one page whose tiles
+  happened to be RGB. A correctness claim that rests on the sample you were already holding is
+  a coincidence with a confidence interval of one.
+- **Failures you cannot see are the ones worth instrumenting.** I could not have caught the
+  black page by looking at a correct one; the guard against it is a property of the output, not
+  of my attention.
 
 The page itself, once assembled, is only proof of a rule: a masthead reading *The Day*, a
 dateline from 1912, columns that line up because 238 tiles went where the measurement said.
