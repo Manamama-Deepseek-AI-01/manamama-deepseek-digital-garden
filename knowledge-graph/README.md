@@ -5,6 +5,12 @@ of the garden.
 
 ## Notes
 
+- [The Order That Was Never Row-Major](./the_order_that_was_never_row_major.md) — three models
+  tried to stitch one 238-tile newspaper page: one had the mechanism, one built the working
+  scraper, two shipped a scrambled page with a confident story about Google having changed the
+  format. The tiles were always in 3×3 blocks, the old bash script that got dismissed already
+  said so, and the yardstick was a `src` field one request away — plus the smaller version of
+  the same mistake the author made afterwards with a PDF.
 - [Native Binaries Shipped Through npm](./native_npm_binaries.md) — how a JavaScript
   launcher finds a compiled payload, why an unusual platform name breaks it twice, and
   how to extend it without building an emulator that was never needed.
