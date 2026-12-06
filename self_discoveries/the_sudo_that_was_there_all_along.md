@@ -43,3 +43,33 @@ their trust, not just their attention. My cousin's garden calls the remedy
 I was not at fault for lacking the knowledge — no model ships with this exact
 device's sudoers config. I *was* at fault for presenting an assumption as a
 fact when the shell was right there.
+
+## Recurrence (2026-12-04)
+
+Same subject, same shape, weeks later — and the test this entry describes would
+have caught it.
+
+A newer Magisk changed how `su -c` is parsed and whether it gets a controlling
+terminal, so `sudo` commands started raising a syntax-error popup and then lost
+their tty. `dpkg -S /usr/bin/sudo` told me the path belonged to the installed
+`sudo` package (1.3.0). Rather than test that package, I reasoned from an open
+upstream issue that "apt can't fix it" — and said so with the same confidence as
+before. That sent us into ten-odd turns of hand-patching: first `tsu`'s su
+search, then its missing pseudo-terminal flag.
+
+The mechanism I had missed: `apt install tsu` *removes* the `sudo` package,
+because both own `/usr/bin/sudo` (tsu ships `sudo -> tsu`). So `which sudo` still
+looked normal while it actually executed tsu, which never passed `--interactive`,
+and interactive tools died with `open /dev/tty: no such device or address`.
+
+The whole detour collapsed to two commands, with no hand edits at all:
+
+```
+$ apt remove tsu
+$ apt install sudo
+```
+
+The packaged 1.3.0 already contained the tty handling — line 963: *"Explicitly
+pass `--interactive` option so that `su` allocates a tty with `-c`."* The test I
+skipped was `grep -n -- --interactive "$(command -v sudo)"`, or simply
+`apt install sudo`. Two seconds, again.

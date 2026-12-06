@@ -109,8 +109,10 @@ public class SettingsActivity extends Activity {
         root.addView(boolBox(Remap.KEY_CAMERA_ON, false,
                 "Shutter button  \u2192  a key of your choice", null));
         root.addView(hint("The watch's camera button. In the SDK this is "
-                + "CRPCameraOperationListener.onTakePhoto(), implemented in the app as "
-                + "j0.f.onTakePhoto()."));
+                + "CRPCameraOperationListener.onTakePhoto(), implemented in the app by an "
+                + "obfuscated class that changes name with every Da Fit update (Du in "
+                + "2.9.26). The module does not hardcode it: it follows the app's own "
+                + "setCameraOperationListener() call and hooks whatever class arrives."));
         root.addView(keyRow(Remap.KEY_CAMERA_KEY, 27, "Key code (27 = CAMERA)"));
         root.addView(boolBox(Remap.KEY_CAMERA_REPLACE, true,
                 "Replace Da Fit's own camera", null));
@@ -120,7 +122,7 @@ public class SettingsActivity extends Activity {
         root.addView(boolBox(Remap.KEY_RING_ON, false,
                 "Find-phone button  \u2192  a key of your choice", null));
         root.addView(hint("The watch's \"find my phone\" button — "
-                + "CRPFindPhoneListener.onFindPhone(), implemented as j0.p.onFindPhone(). "
+                + "CRPFindPhoneListener.onFindPhone(), found the same way. "
                 + "Leave the key at 0 to send nothing."));
         root.addView(keyRow(Remap.KEY_RING_KEY, 0, "Key code (0 = send nothing)"));
         root.addView(boolBox(Remap.KEY_RING_REPLACE, false,
@@ -130,9 +132,10 @@ public class SettingsActivity extends Activity {
         root.addView(boolBox(Remap.KEY_LOG_OPS, false,
                 "Log unknown operations to logcat", null));
         root.addView(hint("Da Fit also has a generic callback, "
-                + "CRPPhoneOperationListener.onOperationChange(int) — j0.q.onOperationChange. "
+                + "CRPPhoneOperationListener.onOperationChange(int). "
                 + "Nobody knows what its numbers mean yet. Tick this and every value the "
-                + "watch sends is written to logcat as \"DaFitRemap: onOperationChange(n)\"."));
+                + "watch sends is written to logcat as \"DaFitRemap: onOperationChange(n)\" "
+                + "— the way to find out whether a button press reaches the app at all."));
 
         // ---- what is NOT offered, and why ---------------------------------
         root.addView(heading("Not offered, and why"));
@@ -148,11 +151,13 @@ public class SettingsActivity extends Activity {
                 + "The watch cannot report motion."));
 
         root.addView(heading("If something stops working"));
-        root.addView(body("Updates to Da Fit can rename the obfuscated classes the extra "
-                + "buttons are hooked through (j0.f, j0.p, j0.q). When that happens only "
-                + "those hooks go quiet — the arrows and volume keep working, and logcat "
-                + "will read \"hook failed\". The arrow and volume mappings are on stable "
-                + "Android APIs and survive updates."));
+        root.addView(body("Updates to Da Fit rename the obfuscated classes behind the extra "
+                + "buttons. That no longer breaks them: the module hooks the SDK's own "
+                + "setCameraOperationListener / setFindPhoneListener calls and attaches to "
+                + "whatever class the app passes in, so a rename is followed automatically. "
+                + "If a hook does go quiet, logcat says \"hooked …\" or \"… has no … "
+                + "(renamed again?)\". The arrows and volume are on stable Android APIs and "
+                + "are unaffected either way."));
 
         Button save = new Button(this);
         save.setText("Save settings");

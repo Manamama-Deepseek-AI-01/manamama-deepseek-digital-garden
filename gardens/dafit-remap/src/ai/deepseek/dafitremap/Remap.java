@@ -24,8 +24,12 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  *
  *   arrows   AudioManager.dispatchMediaKeyEvent  -> PageUp/PageDown, or left alone
  *   volume   AudioManager.setStreamVolume        -> adjustStreamVolume (always)
- *   shutter  j0.f.onTakePhoto()                  -> a chosen key
- *   ring     j0.p.onFindPhone()                  -> a chosen key
+ *   shutter  CRPCameraOperationListener.onTakePhoto   -> a chosen key
+ *   ring     CRPFindPhoneListener.onFindPhone         -> a chosen key
+ *
+ * The two extra buttons are found through the SDK's own listener registration
+ * (CRPBleConnection.setXxxListener), because the app's implementing classes are
+ * obfuscated and get renamed on every Da Fit update.
  *
  * Privilege: none. This process never runs su and never touches /dev/uinput.
  * It talks to "dafitd", a root daemon we control, over 127.0.0.1:5557. The
@@ -289,90 +293,183 @@ public class Remap implements IXposedHookLoadPackage {
         }
     }
 
+    // ------------------------------------------------ extra-button hooks
+    //
+    // Found by interface, never by name. Up to 2.8.1 the app's listeners were
+    // the obfuscated classes j0.f / j0.p / j0.q; 2.9.26 renamed them to Du /
+    // UN0 / k02, and the next release will rename them again. So the hook now
+    // follows the app's own registration call — CRPBleConnection.setXxxListener
+    // is SDK API and therefore not obfuscated — and attaches to whatever class
+    // the app hands it. The current names are still tried first, so the hook
+    // also exists in a build that never calls that setter.
+
+    private final java.util.Set<java.lang.reflect.Method> hookedMethods =
+            java.util.Collections.synchronizedSet(
+                    new java.util.HashSet<java.lang.reflect.Method>());
+
+    /** Hook one method at most once: two hooks on one callback would send two keys. */
+    private void hookMethod(java.lang.reflect.Method m, XC_MethodHook hook) {
+        if (m == null || !hookedMethods.add(m)) {
+            return;
+        }
+        XposedBridge.hookMethod(m, hook);
+        XposedBridge.log("DaFitRemap: hooked " + m.getDeclaringClass().getName()
+                + "." + m.getName());
+    }
+
+    /** The method, declared in this class or any superclass. Null if absent. */
+    private static java.lang.reflect.Method method(Class<?> c, String name, Class<?>[] types) {
+        for (Class<?> k = c; k != null; k = k.getSuperclass()) {
+            try {
+                return k.getDeclaredMethod(name, types);
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        return null;
+    }
+
+    /** Hook a method of a class named in this build; quiet if it was renamed away. */
+    private void hookKnown(String className, String name, Class<?>[] types, XC_MethodHook hook) {
+        try {
+            java.lang.reflect.Method m = method(
+                    XposedHelpers.findClass(className, appLoader), name, types);
+            if (m == null) {
+                XposedBridge.log("DaFitRemap: " + className + " has no " + name
+                        + " (renamed again?)");
+                return;
+            }
+            hookMethod(m, hook);
+        } catch (Throwable t) {
+            XposedBridge.log("DaFitRemap: " + className + " missing - " + t);
+        }
+    }
+
     /**
-     * The watch's shutter button: j0.f implements CRPCameraOperationListener.
+     * Follow a listener registration: hook every `setter(iface)` on `owners`,
+     * and when the app calls one, hook `callback` on the class it passed in.
+     */
+    private void followRegistration(String[] owners, String setter, String iface,
+                                    final String callback, final Class<?>[] callbackTypes,
+                                    final XC_MethodHook hook) {
+        for (String owner : owners) {
+            try {
+                Class<?> ownerClass = XposedHelpers.findClass(owner, appLoader);
+                Class<?> ifaceClass = XposedHelpers.findClass(iface, appLoader);
+                java.lang.reflect.Method m = method(ownerClass, setter,
+                        new Class<?>[]{ifaceClass});
+                if (m == null) {
+                    continue;
+                }
+                hookMethod(m, new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        Object listener = param.args[0];
+                        if (listener == null) {
+                            return;
+                        }
+                        hookMethod(method(listener.getClass(), callback, callbackTypes), hook);
+                    }
+                });
+            } catch (Throwable t) {
+                XposedBridge.log("DaFitRemap: " + owner + "." + setter + " - " + t);
+            }
+        }
+    }
+
+    /**
+     * The watch's shutter button: CRPCameraOperationListener.onTakePhoto().
      *
      * Hooked BEFORE, so the original can be swallowed. Hooking after (the first
      * version) meant Da Fit opened its own camera *and* we sent a key — which is
      * not what "remap the button" means.
      */
     private void hookCamera() {
-        try {
-            XposedHelpers.findAndHookMethod("j0.f", appLoader, "onTakePhoto",
-                    new XC_MethodHook() {
-                        @Override
-                        protected void beforeHookedMethod(MethodHookParam param) {
-                            try {
-                                if (!bool(KEY_CAMERA_ON, false)) {
-                                    return;          // leave Da Fit entirely alone
-                                }
-                                int key = num(KEY_CAMERA_KEY, KeyEvent.KEYCODE_CAMERA);
-                                XposedBridge.log("DaFitRemap: shutter -> key " + key
-                                        + (bool(KEY_CAMERA_REPLACE, true) ? " (replacing)" : " (in addition)"));
-                                cmd("key " + key);
-                                if (bool(KEY_CAMERA_REPLACE, true)) {
-                                    param.setResult(null);   // stop Da Fit opening its camera
-                                }
-                            } catch (Throwable t) {
-                                XposedBridge.log(t);
-                            }
+        XC_MethodHook hook = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                try {
+                    if (!bool(KEY_CAMERA_ON, false)) {
+                        if (bool(KEY_LOG_OPS, false)) {
+                            XposedBridge.log("DaFitRemap: onTakePhoto (disabled)");
                         }
-                    });
-            XposedBridge.log("DaFitRemap: camera hook installed (j0.f.onTakePhoto)");
-        } catch (Throwable t) {
-            XposedBridge.log("DaFitRemap: camera hook failed - " + t);
-        }
+                        return;          // leave Da Fit entirely alone
+                    }
+                    int key = num(KEY_CAMERA_KEY, KeyEvent.KEYCODE_CAMERA);
+                    boolean replace = bool(KEY_CAMERA_REPLACE, true);
+                    XposedBridge.log("DaFitRemap: shutter -> key " + key
+                            + (replace ? " (replacing)" : " (in addition)"));
+                    cmd("key " + key);
+                    if (replace) {
+                        param.setResult(null);   // stop Da Fit opening its camera
+                    }
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        };
+        hookKnown("com.android.mltcode.paycertificationapi.Du", "onTakePhoto",
+                new Class<?>[0], hook);
+        followRegistration(
+                new String[]{"com.crrepa.ble.conn.CRPBleConnection", "com.crrepa.i.a"},
+                "setCameraOperationListener",
+                "com.crrepa.ble.conn.listener.CRPCameraOperationListener",
+                "onTakePhoto", new Class<?>[0], hook);
     }
 
+    /** The watch's find-my-phone button: CRPFindPhoneListener.onFindPhone(). */
     private void hookFindPhone() {
-        try {
-            XposedHelpers.findAndHookMethod("j0.p", appLoader, "onFindPhone",
-                    new XC_MethodHook() {
-                        @Override
-                        protected void beforeHookedMethod(MethodHookParam param) {
-                            try {
-                                if (!bool(KEY_RING_ON, false)) {
-                                    return;          // leave Da Fit's ringing alone
-                                }
-                                int key = num(KEY_RING_KEY, 0);
-                                if (key != 0) {
-                                    XposedBridge.log("DaFitRemap: find-phone -> key " + key
-                                            + (bool(KEY_RING_REPLACE, false) ? " (replacing)" : " (in addition)"));
-                                    cmd("key " + key);
-                                }
-                                if (bool(KEY_RING_REPLACE, false)) {
-                                    param.setResult(null);   // stop the phone ringing
-                                }
-                            } catch (Throwable t) {
-                                XposedBridge.log(t);
-                            }
-                        }
-                    });
-            XposedBridge.log("DaFitRemap: find-phone hook installed (j0.p.onFindPhone)");
-        } catch (Throwable t) {
-            XposedBridge.log("DaFitRemap: find-phone hook failed - " + t);
-        }
+        XC_MethodHook hook = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                try {
+                    if (!bool(KEY_RING_ON, false)) {
+                        return;          // leave Da Fit's ringing alone
+                    }
+                    int key = num(KEY_RING_KEY, 0);
+                    boolean replace = bool(KEY_RING_REPLACE, false);
+                    if (key != 0) {
+                        XposedBridge.log("DaFitRemap: find-phone -> key " + key
+                                + (replace ? " (replacing)" : " (in addition)"));
+                        cmd("key " + key);
+                    }
+                    if (replace) {
+                        param.setResult(null);   // stop the phone ringing
+                    }
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        };
+        hookKnown("com.android.mltcode.paycertificationapi.UN0", "onFindPhone",
+                new Class<?>[0], hook);
+        followRegistration(
+                new String[]{"com.crrepa.ble.conn.CRPBleConnection", "com.crrepa.i.a"},
+                "setFindPhoneListener",
+                "com.crrepa.ble.conn.listener.CRPFindPhoneListener",
+                "onFindPhone", new Class<?>[0], hook);
     }
 
+    /** Da Fit's generic button callback: CRPPhoneOperationListener.onOperationChange(int). */
     private void hookOperations() {
-        try {
-            XposedHelpers.findAndHookMethod("j0.q", appLoader, "onOperationChange", int.class,
-                    new XC_MethodHook() {
-                        @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            try {
-                                if (bool(KEY_LOG_OPS, false)) {
-                                    XposedBridge.log("DaFitRemap: onOperationChange("
-                                            + param.args[0] + ")");
-                                }
-                            } catch (Throwable t) {
-                                XposedBridge.log(t);
-                            }
-                        }
-                    });
-            XposedBridge.log("DaFitRemap: operation hook installed (j0.q.onOperationChange)");
-        } catch (Throwable t) {
-            XposedBridge.log("DaFitRemap: operation hook failed - " + t);
-        }
+        XC_MethodHook hook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                try {
+                    if (bool(KEY_LOG_OPS, false)) {
+                        XposedBridge.log("DaFitRemap: onOperationChange("
+                                + param.args[0] + ")");
+                    }
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        };
+        hookKnown("com.android.mltcode.paycertificationapi.k02", "onOperationChange",
+                new Class<?>[]{int.class}, hook);
+        followRegistration(
+                new String[]{"com.crrepa.ble.conn.CRPBleConnection", "com.crrepa.i.a"},
+                "setPhoneOperationListener",
+                "com.crrepa.ble.conn.listener.CRPPhoneOperationListener",
+                "onOperationChange", new Class<?>[]{int.class}, hook);
     }
 }

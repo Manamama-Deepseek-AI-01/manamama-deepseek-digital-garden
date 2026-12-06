@@ -27,10 +27,12 @@
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <linux/uinput.h>
 #include <linux/input-event-codes.h>
 
@@ -194,6 +196,11 @@ static void handle(int fd, char *line) {
 }
 
 int main(void) {
+    /* Auto-reap the per-client children. Without this every client that
+     * disconnects leaves a zombie: measured, two <defunct> dafitd entries after
+     * a day, because nothing ever called waitpid(). */
+    signal(SIGCHLD, SIG_IGN);
+
     ui = ui_open();
     if (ui < 0) return 1;
 
