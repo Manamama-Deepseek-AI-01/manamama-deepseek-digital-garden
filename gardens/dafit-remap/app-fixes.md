@@ -97,6 +97,50 @@ the SMS role only on **user 11**; on user 0 the SMS app is **QKSMS**. Not a perm
 block either — Da Fit's `READ_SMS` is `appops: allow`, and the observer really did
 fire; the app just discarded every event.
 
+### Why the toggle lies
+
+The settings screen draws the switch as **`MESSAGE_ENABLE AND checkSelfPermission("READ_SMS")`**
+(`p3/a.i()` → `vd.d0.a()`, which is just `ContextCompat.checkSelfPermission(...) == GRANTED`).
+But `READ_SMS` is a **restricted permission** on Android 11 — only the default SMS /
+assistant app may hold it — so the two permission layers disagree here:
+
+```
+android.permission.READ_SMS: granted=false, flags=[APPLY_RESTRICTION]   # permission API -> checkSelfPermission = DENIED
+cmd appops get <pkg> READ_SMS → allow                                    # data layer
+```
+
+| layer | set by | state here |
+|---|---|---|
+| runtime / **restricted** permission | install + role | `READ_SMS` denied (`APPLY_RESTRICTION`) |
+| **AppOps** | system / vendor privacy tooling | `READ_SMS` **allow** |
+
+The SMS provider is enforced against **AppOps**, so the read works and messages forward;
+the screen asks `checkSelfPermission`, gets DENIED, and paints the switch **off forever**
+— even while SMS is flowing. The app never asks `AppOpsManager`, so it cannot see the
+layer that is actually permitting the read. Consequence: **for restricted permissions the
+toggle is cosmetic — the authoritative controls are `MESSAGE_PUSH[_id=0]` and `appops`.**
+
+(`READ_CALL_LOG` behaves the same way, so the "Phone" toggle is equally decorative.)
+
+### Using it as a one-way signal channel
+
+Once `MESSAGE_ENABLE=1`, forwarded SMS is a neat, free, immediate way to put information
+on the wrist — better than the find-device buzz, because the watch shows *text*:
+
+```sh
+termux-sms-send -n <number> "Here be smth msg"
+```
+
+Da Fit forwards only **incoming** SMS (newest unread in `content://sms/inbox`), so to
+reach the watch you need one to *arrive*. Texting a number that echoes the message back
+— an auto-reply service, or your own second line — produces exactly that: the echo lands
+in the inbox and the app pushes it. Free where the echo service is free, and practically
+instant, so the watch becomes a tiny read-only display: arbitrary text, fired from
+Termux.
+
+Each forwarded SMS buzzes the watch **once** (confirmed) — unlike the find-watch command,
+which is a fixed three-pulse pattern.
+
 ---
 
 ## Lessons
@@ -130,6 +174,13 @@ fire; the app just discarded every event.
 7. **Offline lists are regional.** `assets/cncity.txt` (CN-only) is the fallback when
    the network search is dead; a dead search plus a regional offline list equals "no
    city at all" outside that region.
+
+8. **Two permission layers can disagree, and the UI may ask the wrong one.** A settings
+   switch drew itself from `checkSelfPermission` (DENIED, because `READ_SMS` is a
+   *restricted* permission) while the operation itself was permitted by **AppOps**
+   (`allow`). The feature worked; the switch said off. When a toggle contradicts
+   behaviour, check *both* — `dumpsys package … | grep granted=` and
+   `cmd appops get <pkg> <OP>` — and trust the layer that gates the actual call.
 
 See also [`sensor-data.md`](./sensor-data.md) for what the app stores *from* the watch,
 and at what resolution.

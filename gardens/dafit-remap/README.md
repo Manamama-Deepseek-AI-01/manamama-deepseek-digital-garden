@@ -226,7 +226,8 @@ writing a single row into `crrepa-db` — no update needed:
   city.
 - **Message push (calls / SMS / notifications)** — all of it is gated by one row in
   `MESSAGE_PUSH` that the app reads by **primary key `0`**. It had been rewritten to
-  all-zero, so the SMS observer fired and every event was discarded.
+  all-zero, so the SMS observer fired and every event was discarded. (The app's own
+  toggle lies about the state — see the doc.)
 
 Both, plus the shared lessons (single-row config by key, a row of zeros is "off",
 force-stop before editing), are in [`app-fixes.md`](./app-fixes.md).
