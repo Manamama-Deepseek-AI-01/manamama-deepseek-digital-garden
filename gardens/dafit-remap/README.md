@@ -46,6 +46,43 @@ was wrong twice over:
 So the daemon holds the privilege and the app holds none. The app only opens a loopback
 socket, which needs `INTERNET` and nothing else.
 
+## Buzzing the watch from the shell (and vibration strength)
+
+The SDK can make the band buzz — `CRPBleConnection.findDevice()`, the app's own
+"Find device" — and the intensity is settable with
+`sendVibrationStrength(CRPVibrationStrength)`. Both need the *live* connection, which
+only exists inside Da Fit's process, and Da Fit exposes nothing you could poke with `am`
+(its only exported receivers listen for system broadcasts). So the **module** opens its
+own loopback listener, in-process, and answers one-line commands:
+
+```
+watch ──BLE──► Da Fit   (module: ServerSocket 127.0.0.1:5558)
+                     ▲
+     shell ── nc ────┘
+```
+
+```sh
+printf 'find\n'         | nc -w1 127.0.0.1 5558   # buzz
+printf 'find strong\n'  | nc -w1 127.0.0.1 5558   # buzz, loudest
+printf 'strength low\n' | nc -w1 127.0.0.1 5558   # set intensity only
+printf 'status\n'       | nc -w1 127.0.0.1 5558   # conn=… pid=…
+```
+
+`./dafit-buzz` wraps that (`dafit-buzz find strong`); it is a plain shell script with an
+`nc`, `ncat` or `/dev/tcp` transport. Strength values are the SDK enum: `low` / `medium`
+/ `strong` (1 / 2 / 3). No root, no daemon, no `su` — the listener runs in the app's own
+process, under the app's own `INTERNET` permission.
+
+Capturing the connection is the fiddly part: `CRPBleConnection` is an **interface**, the
+live object is an app class (`y9.a` here), and the facades that hand it out
+(`y9.c.connect()`, `h0.c.b()`) are obfuscated and renamed on updates. The module hooks the
+implementation's constructor and those facades; the stable SDK name
+(`CRPBleDevice.connect()`) is hooked too, but it is abstract in this build — which is why
+following only the SDK name was not enough.
+
+On this device the module is loaded by **Vector** (`zygisk_vector`), not LSPosed — LSPosed
+carries a `disable` marker. A legacy Xposed module runs under either.
+
 ## The key-code trap
 
 uinput speaks **Linux** key codes; `input keyevent` speaks **Android** key codes, and
@@ -154,4 +191,5 @@ Two caveats the figure makes visible rather than hides:
 - [`sensor-data.md`](./sensor-data.md) — the `SLEEP` schema, the minute clock, the four
   stage codes, and the movement data that never reaches the phone.
 - [`plot_dafit_24h.py`](./plot_dafit_24h.py) — the plot above: sleep vs walk on one axis.
+- `dafit-buzz` — make the watch buzz (and set vibration strength) from the shell.
 - `dafitd.c` — the daemon, self-contained, ~250 lines.

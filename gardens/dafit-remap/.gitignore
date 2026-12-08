@@ -1,0 +1,7 @@
+# build outputs (build.sh regenerates these)
+out/
+out_stubs/
+classes.dex
+base.apk
+aligned.apk
+dafitd

@@ -7,7 +7,9 @@ import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
@@ -53,8 +55,12 @@ public class Remap implements IXposedHookLoadPackage {
 
     private static final String MODE_PAGE = "page";
     private static final int PORT = 5557;
+    private static final int CTRL_PORT = 5558;   // loopback control, inside this process
 
     private ClassLoader appLoader;
+
+    /** The SDK's live BLE connection, captured when the app connects. */
+    private static volatile Object bleConn;
 
     private final java.util.Map<String, String> cfg = new java.util.HashMap<>();
     private volatile boolean cfgLoaded;
@@ -79,6 +85,8 @@ public class Remap implements IXposedHookLoadPackage {
         hookCamera();
         hookFindPhone();
         hookOperations();
+        hookConnection();
+        startControlServer();
     }
 
     // ---------------------------------------------------------------- transport
@@ -471,5 +479,211 @@ public class Remap implements IXposedHookLoadPackage {
                 "setPhoneOperationListener",
                 "com.crrepa.ble.conn.listener.CRPPhoneOperationListener",
                 "onOperationChange", new Class<?>[]{int.class}, hook);
+    }
+
+    // ------------------------------------------------ talking TO the watch
+    //
+    // The SDK can make the band buzz: CRPBleConnection.findDevice() (the app's
+    // own "Find device" feature), and the intensity is settable with
+    // sendVibrationStrength(CRPVibrationStrength). Both are SDK API, so their
+    // names are stable across app updates.
+    //
+    // The catch: the call needs the *live* connection, which only exists inside
+    // this process. So the module opens its own loopback listener and answers
+    // one-line commands from the shell:
+    //
+    //     printf 'find\n'            | nc -w1 127.0.0.1 5558   # buzz
+    //     printf 'find strong\n'     | nc -w1 127.0.0.1 5558   # buzz, loud
+    //     printf 'strength low\n'    | nc -w1 127.0.0.1 5558   # set intensity
+    //     printf 'status\n'          | nc -w1 127.0.0.1 5558
+    //
+    // No root, no daemon, no su: it runs in the app's own process, with the
+    // app's own INTERNET permission.
+
+    private void hookConnection() {
+        // Capture the live CRPBleConnection (an interface; the object is an app
+        // class) from whatever hands it out. The concrete connect() lives on
+        // obfuscated facades, so try each and also the implementation's ctor.
+        final XC_MethodHook capture = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                Object r = param.getResult();
+                if (r == null) {
+                    r = param.thisObject;   // constructors have no result
+                }
+                if (r == null) {
+                    return;
+                }
+                try {
+                    Class<?> iface = XposedHelpers.findClass(
+                            "com.crrepa.ble.conn.CRPBleConnection", appLoader);
+                    if (iface.isInstance(r)) {
+                        bleConn = r;
+                        XposedBridge.log("DaFitRemap: captured connection "
+                                + r.getClass().getName());
+                    }
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        };
+
+        hookKnown("com.crrepa.ble.conn.CRPBleDevice", "connect",
+                new Class<?>[0], capture);
+        try {
+            XposedHelpers.findAndHookConstructor("y9.a", appLoader, capture);
+            XposedBridge.log("DaFitRemap: watching y9.a()");
+        } catch (Throwable t) {
+            XposedBridge.log("DaFitRemap: y9.a ctor - " + t);
+        }
+        hookKnown("y9.c", "connect", new Class<?>[0], capture);
+        hookKnown("h0.c", "b", new Class<?>[0], capture);
+        try {
+            hookKnown("y9.b", "a",
+                    new Class<?>[]{XposedHelpers.findClass("y9.d", appLoader)}, capture);
+            hookKnown("h0.x2", "b1",
+                    new Class<?>[]{XposedHelpers.findClass("h0.x2", appLoader)}, capture);
+        } catch (Throwable t) {
+            XposedBridge.log("DaFitRemap: extra captures - " + t);
+        }
+    }
+
+    /** The live connection: the one we captured, or the app's singleton. */
+    private Object getConn() {
+        Object c = bleConn;
+        if (c != null) {
+            return c;
+        }
+        try {
+            // h0.c is obfuscated and version-specific; last-resort fallback only.
+            Object holder = XposedHelpers.callStaticMethod(
+                    XposedHelpers.findClass("h0.c", appLoader), "e");
+            Object conn = XposedHelpers.callMethod(holder, "b");
+            if (conn != null) {
+                bleConn = conn;
+                return conn;
+            }
+            return null;
+        } catch (Throwable t) {
+            XposedBridge.log("DaFitRemap: getConn fallback - " + t);
+            return null;
+        }
+    }
+
+    private String doStrength(String level, Object conn) {
+        try {
+            Class<?> vs = XposedHelpers.findClass(
+                    "com.crrepa.ble.conn.type.CRPVibrationStrength", appLoader);
+            Object e = Enum.valueOf((Class) vs, level.toUpperCase());
+            XposedHelpers.callMethod(conn, "sendVibrationStrength",
+                    new Class<?>[]{vs}, new Object[]{e});
+            XposedBridge.log("DaFitRemap: vibration strength " + level.toUpperCase());
+            return "ok strength " + level.toLowerCase();
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+            return "err strength: " + t;
+        }
+    }
+
+    private String doFind(String level) {
+        Object conn = getConn();
+        if (conn == null) {
+            return "err not connected";
+        }
+        if (level != null) {
+            String r = doStrength(level, conn);
+            if (r.startsWith("err")) {
+                return r;
+            }
+        }
+        try {
+            XposedHelpers.callMethod(conn, "findDevice");
+            XposedBridge.log("DaFitRemap: findDevice"
+                    + (level != null ? " strength=" + level : ""));
+            return "ok find" + (level != null ? " " + level.toLowerCase() : "");
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+            return "err find: " + t;
+        }
+    }
+
+    private String handleCommand(String line) {
+        String[] a = line.trim().split("\\s+");
+        if (a.length == 0 || a[0].isEmpty()) {
+            return "err empty";
+        }
+        String verb = a[0].toLowerCase();
+        try {
+            if (verb.equals("find") || verb.equals("buzz") || verb.equals("vibrate")) {
+                return doFind(a.length > 1 ? a[1] : null);
+            }
+            if (verb.equals("strength")) {
+                if (a.length < 2) {
+                    return "err strength needs low|medium|strong";
+                }
+                Object conn = getConn();
+                if (conn == null) {
+                    return "err not connected";
+                }
+                return doStrength(a[1], conn);
+            }
+            if (verb.equals("status")) {
+                return "conn=" + (getConn() != null)
+                        + " pid=" + android.os.Process.myPid();
+            }
+            return "err unknown " + verb;
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+            return "err " + t;
+        }
+    }
+
+    private void serveControl(Socket c) {
+        try {
+            c.setSoTimeout(3000);
+            BufferedReader in = new BufferedReader(
+                    new InputStreamReader(c.getInputStream(), "UTF-8"));
+            OutputStream out = c.getOutputStream();
+            String line;
+            while ((line = in.readLine()) != null) {
+                out.write((handleCommand(line) + "\n").getBytes("UTF-8"));
+                out.flush();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try {
+                c.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void startControlServer() {
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ServerSocket ss = new ServerSocket(CTRL_PORT, 4,
+                            InetAddress.getByName("127.0.0.1"));
+                    XposedBridge.log("DaFitRemap: control listening on 127.0.0.1:"
+                            + CTRL_PORT);
+                    while (true) {
+                        final Socket c = ss.accept();
+                        Thread h = new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                serveControl(c);
+                            }
+                        }, "dafitremap-ctl-client");
+                        h.setDaemon(true);
+                        h.start();
+                    }
+                } catch (Throwable e) {
+                    XposedBridge.log("DaFitRemap: control server - " + e);
+                }
+            }
+        }, "dafitremap-ctl");
+        t.setDaemon(true);
+        t.start();
     }
 }

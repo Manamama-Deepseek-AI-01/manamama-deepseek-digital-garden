@@ -1,0 +1,44 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# dafit-buzz — make the paired watch buzz, from the shell.
+#
+# The watch is not a HID device and has no shell-facing API: it only listens to
+# BLE commands from Da Fit. So this talks to the dafit-remap module's control
+# listener, which runs *inside* Da Fit's process and holds the live connection.
+#
+# Requirements:
+#   - the dafit-remap module loaded into com.crrepa.band.dafit
+#   - Da Fit running (it is the process that owns the listener)
+#   - the watch connected to Da Fit over BLE
+#
+# Usage:
+#   dafit-buzz                      # buzz (current strength)
+#   dafit-buzz find strong          # buzz, loudest
+#   dafit-buzz find low             # buzz, gentlest
+#   dafit-buzz strength medium      # set strength only
+#   dafit-buzz status               # conn=… pid=…
+#
+# Raw one-liner (for scripts), nc or nc-compatible:
+#   printf 'find\n' | nc -w1 127.0.0.1 5558
+set -u
+HOST=127.0.0.1
+PORT=5558
+
+if [ $# -eq 0 ]; then
+    set -- find
+fi
+case "$1" in
+    -h|--help)
+        sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+esac
+
+if command -v nc >/dev/null 2>&1; then
+    printf '%s\n' "$*" | nc -w2 "$HOST" "$PORT"
+elif command -v ncat >/dev/null 2>&1; then
+    printf '%s\n' "$*" | ncat --send-only -w2 "$HOST" "$PORT"
+else
+    # bash /dev/tcp fallback, no netcat required
+    bash -c 'exec 3<>/dev/tcp/$0/$1; printf "%s\n" "$2" >&3; head -1 <&3; exec 3>&-' \
+        "$HOST" "$PORT" "$*"
+fi
