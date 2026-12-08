@@ -119,10 +119,39 @@ live DB: sleep is a **one-minute, run-length-encoded timeline** in `SLEEP.DETAIL
 only three — and **no raw hand-movement or accelerometer data is kept at all**. The
 per-minute movement stream the SDK exposes is parsed and thrown away.
 
+## Plotting it: sleep vs walk
+
+[`plot_dafit_24h.py`](./plot_dafit_24h.py) reads that database and draws one Plotly
+figure — the last N hours (default 24, `now-Nh .. now`) as many lines on a shared time
+axis: sleep stage dashes on the right axis, step samples on the left. The point is to see
+the two **at the same time**, which the vendor app never shows together.
+
+```sh
+python3 plot_dafit_24h.py --refresh-live          # log steps (default): small in-sleep
+                                                  # movement stays visible next to walking
+python3 plot_dafit_24h.py --refresh-live --linear # linear steps axis
+python3 plot_dafit_24h.py --refresh-live --hours 6 --cumulative
+```
+
+Requires `plotly`. Nothing about the night is hard-coded — the window is relative to
+`date`, and the caption's counts (segments, boundaries, whether the boundaries land on
+whole minutes, sample count and interval, how many sleep rows exist and how many fall in
+the window) are all measured at run time. `--refresh-live` copies the app-owned DB to a
+temp file as root; without it, pass `--db <path>` to a copy you can already read.
+
+Two caveats the figure makes visible rather than hides:
+
+- **On a log steps axis, zero buckets are omitted** (0 has no place on a log scale), so
+  the line breaks where you recorded nothing.
+- **Sleep is drawn to its true length in time.** On a 24 h axis a 70-minute segment is a
+  short dash, not a band — that is the honest shape of a minute-precise, run-length-
+  encoded timeline.
+
 ## Related
 
 - [`../../knowledge-graph/the_button_that_was_never_a_key.md`](../../knowledge-graph/the_button_that_was_never_a_key.md)
   — why the watch is not a HID device and no keylayout can ever apply.
 - [`sensor-data.md`](./sensor-data.md) — the `SLEEP` schema, the minute clock, the four
   stage codes, and the movement data that never reaches the phone.
+- [`plot_dafit_24h.py`](./plot_dafit_24h.py) — the plot above: sleep vs walk on one axis.
 - `dafitd.c` — the daemon, self-contained, ~250 lines.
