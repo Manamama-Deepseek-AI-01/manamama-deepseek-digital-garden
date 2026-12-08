@@ -110,8 +110,19 @@ Keep `debug.keystore` — updates must be signed with the same key.
   implementations of the SDK listeners. If they are renamed, only those hooks go quiet;
   the arrow and volume mappings sit on stable Android APIs and keep working.
 
+## The other half: what the app stores
+
+Hooking the buttons is one side of the app; the other is the database it fills from the
+watch. [`sensor-data.md`](./sensor-data.md) documents it as measured from the APK and the
+live DB: sleep is a **one-minute, run-length-encoded timeline** in `SLEEP.DETAIL`, coded
+**0–3** (`sober`, `light`, `restful`, `rem`) — four states, though most nights contain
+only three — and **no raw hand-movement or accelerometer data is kept at all**. The
+per-minute movement stream the SDK exposes is parsed and thrown away.
+
 ## Related
 
 - [`../../knowledge-graph/the_button_that_was_never_a_key.md`](../../knowledge-graph/the_button_that_was_never_a_key.md)
   — why the watch is not a HID device and no keylayout can ever apply.
+- [`sensor-data.md`](./sensor-data.md) — the `SLEEP` schema, the minute clock, the four
+  stage codes, and the movement data that never reaches the phone.
 - `dafitd.c` — the daemon, self-contained, ~250 lines.
