@@ -39,4 +39,9 @@ public final class XposedHelpers {
             Object... args) {
         return null;
     }
+
+    public static Object callStaticMethod(Class<?> clazz, String methodName,
+            Class<?>[] parameterTypes, Object... args) {
+        return null;
+    }
 }

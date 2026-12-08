@@ -73,6 +73,40 @@ printf 'status\n'       | nc -w1 127.0.0.1 5558   # conn=… pid=…
 / `strong` (1 / 2 / 3). No root, no daemon, no `su` — the listener runs in the app's own
 process, under the app's own `INTERNET` permission.
 
+### Why three buzzes — and can it be one?
+
+`findDevice()` is a single packet: **opcode `0x61`, no payload**, wrapped in the SDK
+envelope `FE EA <vlen> <len+5> <opcode> <payload…>`:
+
+```
+findDevice      ->  fe ea 20 05 61
+sendBoundVibration -> fe ea … 53 0c
+sendVibrationStrength(low/med/strong) -> fe ea … b8 00 <1|2|3>
+```
+
+The pulse count is the **watch firmware's** reaction to `0x61`; the packet carries no
+timing, and the SDK exposes no pattern/duration API — its only vibration knob is
+`sendVibrationStrength` (`CRPVibrationStrength`). So a *single*, or a *short/long single*,
+buzz is **not reachable through the public SDK**; the three pulses are baked in.
+
+Two escape hatches let you probe firmware the SDK never exposes:
+
+```sh
+printf 'cmd 61\n'             | nc -w1 127.0.0.1 5558   # same packet as findDevice
+printf 'cmd 61 00\n'          | nc -w1 127.0.0.1 5558   # 0x61 + one payload byte
+printf 'raw fe ea 20 05 61\n' | nc -w1 127.0.0.1 5558   # hand-built packet
+printf 'bound\n'              | nc -w1 127.0.0.1 5558   # SDK sendBoundVibration
+```
+
+`cmd <opcode> [hexpayload]` reuses the app's own packet builder, so the header length and
+protocol version stay correct; `raw <hex>` sends bytes verbatim. Both go through the
+connection's internal `send([B)`, so a wrong opcode can put the watch in an odd state —
+use them while watching it, not in a loop.
+
+If the firmware honours bytes after `0x61` (e.g. a repeat count or duration), `cmd 61 …`
+will show it; if it ignores them, then only intensity and the fixed 3-pulse pattern exist
+for this watch.
+
 Capturing the connection is the fiddly part: `CRPBleConnection` is an **interface**, the
 live object is an app class (`y9.a` here), and the facades that hand it out
 (`y9.c.connect()`, `h0.c.b()`) are obfuscated and renamed on updates. The module hooks the

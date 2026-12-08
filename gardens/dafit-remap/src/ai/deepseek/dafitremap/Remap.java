@@ -607,8 +607,70 @@ public class Remap implements IXposedHookLoadPackage {
         }
     }
 
-    private String handleCommand(String line) {
-        String[] a = line.trim().split("\\s+");
+    private static byte[] fromHex(String hex) {
+        String h = hex.replaceAll("[^0-9a-fA-F]", "");
+        if (h.length() % 2 != 0) {
+            throw new IllegalArgumentException("odd hex length");
+        }
+        byte[] b = new byte[h.length() / 2];
+        for (int i = 0; i < b.length; i++) {
+            b[i] = (byte) Integer.parseInt(h.substring(2 * i, 2 * i + 2), 16);
+        }
+        return b;
+    }
+
+    private static String toHex(byte[] b) {
+        StringBuilder sb = new StringBuilder(b.length * 3);
+        for (byte x : b) {
+            sb.append(String.format("%02x ", x));
+        }
+        return sb.toString().trim();
+    }
+
+    /** Build the packet the app would build for this opcode, and send it. */
+    private String doCmd(String opStr, String hexPayload) {
+        Object conn = getConn();
+        if (conn == null) {
+            return "err not connected";
+        }
+        try {
+            int op = Integer.parseInt(opStr.replace("0x", ""), 16);
+            byte[] payload = (hexPayload == null || hexPayload.isEmpty())
+                    ? new byte[0] : fromHex(hexPayload);
+            Class<?> a2 = XposedHelpers.findClass("u9.a2", appLoader);
+            byte[] pkt = (byte[]) XposedHelpers.callStaticMethod(a2, "b",
+                    new Class<?>[]{int.class, byte[].class},
+                    new Object[]{op, payload});
+            XposedHelpers.callMethod(conn, "f",
+                    new Class<?>[]{byte[].class}, new Object[]{pkt});
+            XposedBridge.log("DaFitRemap: cmd op=0x" + Integer.toHexString(op)
+                    + " -> " + toHex(pkt));
+            return "ok cmd " + Integer.toHexString(op) + " -> " + toHex(pkt);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+            return "err cmd: " + t;
+        }
+    }
+
+    /** Send a hand-built packet verbatim (the caller owns the header). */
+    private String doRaw(String hex) {
+        Object conn = getConn();
+        if (conn == null) {
+            return "err not connected";
+        }
+        try {
+            byte[] pkt = fromHex(hex);
+            XposedHelpers.callMethod(conn, "f",
+                    new Class<?>[]{byte[].class}, new Object[]{pkt});
+            XposedBridge.log("DaFitRemap: raw -> " + toHex(pkt));
+            return "ok raw " + toHex(pkt);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+            return "err raw: " + t;
+        }
+    }
+
+    private String handleCommand(String line) {        String[] a = line.trim().split("\\s+");
         if (a.length == 0 || a[0].isEmpty()) {
             return "err empty";
         }
@@ -630,6 +692,29 @@ public class Remap implements IXposedHookLoadPackage {
             if (verb.equals("status")) {
                 return "conn=" + (getConn() != null)
                         + " pid=" + android.os.Process.myPid();
+            }
+            if (verb.equals("bound")) {
+                Object conn = getConn();
+                if (conn == null) {
+                    return "err not connected";
+                }
+                XposedHelpers.callMethod(conn, "sendBoundVibration");
+                return "ok bound";
+            }
+            if (verb.equals("cmd")) {
+                // cmd <opcode> [hex payload]  — build a packet with the app's own
+                // builder and send it. For probing opcodes the SDK does not expose.
+                if (a.length < 2) {
+                    return "err cmd needs an opcode";
+                }
+                return doCmd(a[1], a.length > 2 ? a[2] : null);
+            }
+            if (verb.equals("raw")) {
+                // raw <hex bytes> — send a hand-built packet, header included.
+                if (a.length < 2) {
+                    return "err raw needs hex bytes";
+                }
+                return doRaw(a[1]);
             }
             return "err unknown " + verb;
         } catch (Throwable t) {

@@ -16,6 +16,9 @@
 #   dafit-buzz find low             # buzz, gentlest
 #   dafit-buzz strength medium      # set strength only
 #   dafit-buzz status               # conn=… pid=…
+#   dafit-buzz cmd 61               # send opcode 0x61 by hand (== findDevice)
+#   dafit-buzz raw fe ea 20 05 61   # send a hand-built packet
+#   dafit-buzz bound                # SDK sendBoundVibration
 #
 # Raw one-liner (for scripts), nc or nc-compatible:
 #   printf 'find\n' | nc -w1 127.0.0.1 5558
