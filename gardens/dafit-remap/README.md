@@ -107,6 +107,31 @@ If the firmware honours bytes after `0x61` (e.g. a repeat count or duration), `c
 will show it; if it ignores them, then only intensity and the fixed 3-pulse pattern exist
 for this watch.
 
+### FYI — measured on the T49
+
+Answered, and the answer is "no, not on this watch". Every vibration path feels exactly
+the same:
+
+| command sent | felt |
+|---|---|
+| `find low` / `find medium` / `find strong` | same three buzzes |
+| `bound` (`sendBoundVibration`, op `0x53`) | same |
+| `cmd 61` / `cmd 61 00` / `cmd 61 0001` | same |
+
+So on this firmware:
+
+- **the `0x61` payload is ignored** — empty, `00`, `0001` give an identical result;
+- **`sendVibrationStrength` (low/medium/strong) is not perceptibly different** on the
+  find pattern — the setting is accepted over the wire but changes nothing you can feel;
+- **the count and duration are fixed in the watch**, not settable over BLE.
+
+The SDK is deliberately device-agnostic — one command set across a whole family of
+watches — so it advertises `sendVibrationStrength` and leaves the rest to firmware. This
+particular T49 just implements the plain find: buzz three times, whatever you ask. Treat
+`find` as a single fixed on/off, and don't expect strength or pattern control from the CLI
+here. (None of this is a bug in the module: the packets were verified byte-for-byte on the
+wire; the watch simply reports the same behaviour for all of them.)
+
 Capturing the connection is the fiddly part: `CRPBleConnection` is an **interface**, the
 live object is an app class (`y9.a` here), and the facades that hand it out
 (`y9.c.connect()`, `h0.c.b()`) are obfuscated and renamed on updates. The module hooks the
