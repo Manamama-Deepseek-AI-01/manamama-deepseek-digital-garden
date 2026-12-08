@@ -215,13 +215,21 @@ live DB: sleep is a **one-minute, run-length-encoded timeline** in `SLEEP.DETAIL
 only three — and **no raw hand-movement or accelerometer data is kept at all**. The
 per-minute movement stream the SDK exposes is parsed and thrown away.
 
-## Weather: the city search is dead
+## Fixes you apply by hand
 
-Da Fit's "Enter city, zip code" screen calls a Yahoo endpoint that has been retired
-(HTTP 403), and its offline list is China-only — so no city outside China can be chosen,
-and the watch gets no weather. The *data* fetch is OpenWeather and still works fine; only
-the search is broken. [`weather.md`](./weather.md) shows the one-row `LOCATION_CITY`
-insert that sets a city by hand, without updating the app.
+Two Da Fit features can't be configured from the app any more, and are repaired by
+writing a single row into `crrepa-db` — no update needed:
+
+- **Weather** — the "Enter city, zip code" search calls a retired Yahoo endpoint
+  (HTTP 403) and the offline list is China-only, so no non-Chinese city can be chosen.
+  The *data* fetch (OpenWeather) still works; a one-row `LOCATION_CITY` insert sets a
+  city.
+- **Message push (calls / SMS / notifications)** — all of it is gated by one row in
+  `MESSAGE_PUSH` that the app reads by **primary key `0`**. It had been rewritten to
+  all-zero, so the SMS observer fired and every event was discarded.
+
+Both, plus the shared lessons (single-row config by key, a row of zeros is "off",
+force-stop before editing), are in [`app-fixes.md`](./app-fixes.md).
 
 ## Plotting it: sleep vs walk
 
@@ -257,7 +265,7 @@ Two caveats the figure makes visible rather than hides:
   — why the watch is not a HID device and no keylayout can ever apply.
 - [`sensor-data.md`](./sensor-data.md) — the `SLEEP` schema, the minute clock, the four
   stage codes, and the movement data that never reaches the phone.
-- [`weather.md`](./weather.md) — the dead Yahoo city search, and setting a city by hand.
+- [`app-fixes.md`](./app-fixes.md) — weather and message-push, repaired by editing the DB by hand.
 - [`plot_dafit_24h.py`](./plot_dafit_24h.py) — the plot above: sleep vs walk on one axis.
 - `dafit-buzz` — make the watch buzz (and set vibration strength) from the shell.
 - `dafitd.c` — the daemon, self-contained, ~250 lines.
