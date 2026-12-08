@@ -215,6 +215,14 @@ live DB: sleep is a **one-minute, run-length-encoded timeline** in `SLEEP.DETAIL
 only three — and **no raw hand-movement or accelerometer data is kept at all**. The
 per-minute movement stream the SDK exposes is parsed and thrown away.
 
+## Weather: the city search is dead
+
+Da Fit's "Enter city, zip code" screen calls a Yahoo endpoint that has been retired
+(HTTP 403), and its offline list is China-only — so no city outside China can be chosen,
+and the watch gets no weather. The *data* fetch is OpenWeather and still works fine; only
+the search is broken. [`weather.md`](./weather.md) shows the one-row `LOCATION_CITY`
+insert that sets a city by hand, without updating the app.
+
 ## Plotting it: sleep vs walk
 
 [`plot_dafit_24h.py`](./plot_dafit_24h.py) reads that database and draws one Plotly
@@ -249,6 +257,7 @@ Two caveats the figure makes visible rather than hides:
   — why the watch is not a HID device and no keylayout can ever apply.
 - [`sensor-data.md`](./sensor-data.md) — the `SLEEP` schema, the minute clock, the four
   stage codes, and the movement data that never reaches the phone.
+- [`weather.md`](./weather.md) — the dead Yahoo city search, and setting a city by hand.
 - [`plot_dafit_24h.py`](./plot_dafit_24h.py) — the plot above: sleep vs walk on one axis.
 - `dafit-buzz` — make the watch buzz (and set vibration strength) from the shell.
 - `dafitd.c` — the daemon, self-contained, ~250 lines.
