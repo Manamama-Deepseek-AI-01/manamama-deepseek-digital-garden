@@ -52,6 +52,8 @@ public class Remap implements IXposedHookLoadPackage {
     static final String KEY_RING_KEY = "ring_key";
     static final String KEY_RING_REPLACE = "ring_replace";
     static final String KEY_LOG_OPS = "log_ops";
+    static final String KEY_NOTIFY_TERMUX = "notify_termux";
+    static final String KEY_NOTIFY_FAIREMAIL = "notify_fairemail";
 
     private static final String MODE_PAGE = "page";
     private static final int PORT = 5557;
@@ -87,6 +89,49 @@ public class Remap implements IXposedHookLoadPackage {
         hookOperations();
         hookConnection();
         startControlServer();
+        hookNotifyWhitelist();
+    }
+
+    // The app's notification settings have a fixed app list plus one all-or-nothing
+    // "Others" switch. The mapper n3.c.d(pkg) returns the app's slot code, or 153
+    // (which the caller drops) for anything it does not know; it returns the
+    // "Others" code 128 only when OTHERS_ENABLE is on. To forward *just* a couple
+    // of packages without turning Others on, hand them 128 here. Packages left
+    // alone keep their normal mapping, so Messages/calls/others are unaffected.
+    // Which packages is chosen by the two switches on the module's settings screen.
+    private static final String PKG_TERMUX = "com.termux.api";
+    private static final String PKG_FAIREMAIL = "eu.faircode.email";
+
+    private boolean notifyWhitelisted(String pkg) {
+        if (PKG_TERMUX.equals(pkg)) {
+            return bool(KEY_NOTIFY_TERMUX, true);
+        }
+        if (PKG_FAIREMAIL.equals(pkg)) {
+            return bool(KEY_NOTIFY_FAIREMAIL, true);
+        }
+        return false;
+    }
+
+    private void hookNotifyWhitelist() {
+        XC_MethodHook allow = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                try {
+                    Object a = param.args[0];
+                    if (!(a instanceof String)) {
+                        return;
+                    }
+                    String pkg = (String) a;
+                    if (notifyWhitelisted(pkg)) {
+                        param.setResult(Integer.valueOf(128));   // "Others" bucket
+                        XposedBridge.log("DaFitRemap: notify whitelist -> " + pkg);
+                    }
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        };
+        hookKnown("n3.c", "d", new Class<?>[]{String.class}, allow);
     }
 
     // ---------------------------------------------------------------- transport

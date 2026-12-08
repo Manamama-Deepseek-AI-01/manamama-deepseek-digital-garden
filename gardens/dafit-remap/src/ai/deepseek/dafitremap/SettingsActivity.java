@@ -137,6 +137,23 @@ public class SettingsActivity extends Activity {
                 + "watch sends is written to logcat as \"DaFitRemap: onOperationChange(n)\" "
                 + "— the way to find out whether a button press reaches the app at all."));
 
+        // ---- notifications chosen by hand ---------------------------------
+        root.addView(heading("Notifications forwarded by hand"));
+        root.addView(body("Da Fit's own notification list is fixed, plus one "
+                + "all-or-nothing \"Others\" switch — so an app it does not know cannot be "
+                + "selected. The module works around that: it hands the \"Others\" code "
+                + "straight to the packages ticked here, WITHOUT turning Others on, so "
+                + "nothing else leaks through."));
+        root.addView(boolBox(Remap.KEY_NOTIFY_TERMUX, true,
+                "Termux:API  (com.termux.api)", null));
+        root.addView(hint("How you push text from Termux to the watch with "
+                + "termux-notification. One vibration per message, like SMS."));
+        root.addView(boolBox(Remap.KEY_NOTIFY_FAIREMAIL, true,
+                "FairEmail  (eu.faircode.email)", null));
+        root.addView(hint("FairEmail posts an aggregate notification, so the watch tends to "
+                + "show \"N new messages\" rather than each subject — usually better left "
+                + "off; SMS is a cleaner text channel."));
+
         // ---- what is NOT offered, and why ---------------------------------
         root.addView(heading("Not offered, and why"));
         root.addView(body("\u2022 CRPCustomKeyChangeListener \u2014 the name suggests a "

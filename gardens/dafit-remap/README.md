@@ -142,6 +142,32 @@ following only the SDK name was not enough.
 On this device the module is loaded by **Vector** (`zygisk_vector`), not LSPosed — LSPosed
 carries a `disable` marker. A legacy Xposed module runs under either.
 
+## Notifications for apps the GUI can't select
+
+Da Fit's notification list is fixed, plus one all-or-nothing **"Others"** switch: the
+package→slot mapper (`n3.c.d`) returns **`153`** for anything it doesn't know (the caller
+drops it) and only yields the "Others" code **`128`** when `OTHERS_ENABLE` is on. So
+`Others` is genuinely everything-or-nothing, and an app the list doesn't contain can't be
+chosen. Apps like **Termux:API** and **FairEmail** aren't in the list.
+
+The module works around it: it hooks that mapper and hands `128` to a short whitelist
+**without turning `Others` on**, so only those packages leak through. The whitelist is
+chosen by two switches on the module's settings screen (**Notifications forwarded by
+hand → Termux:API / FairEmail**); the values ride the same prefs→daemon→hook path as the
+other settings, so changing one needs a Da Fit restart (`am force-stop`).
+
+```java
+// inside Da Fit's process
+if (notifyWhitelisted(pkg)) return 128;   // forwarded as "Others"; everything else unchanged
+```
+
+Two notes: FairEmail posts an **aggregate** notification, so the watch shows
+`28 new messages` rather than each subject — frequently better left off; and `n3.c` is
+obfuscated, so an app update can rename it and quietly disable the whitelist (the
+`notify whitelist -> …` logline would go quiet).
+
+
+
 ## The key-code trap
 
 uinput speaks **Linux** key codes; `input keyevent` speaks **Android** key codes, and
