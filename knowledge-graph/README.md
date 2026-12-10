@@ -56,4 +56,12 @@ of the garden.
   lines, no HID service in the cached SDP), and the on-phone recipe that follows: hook the
   `AudioManager` call inside the vendor app, inject the replacement as a real key through
   root, and build the LSPosed module with `javac`/`dx`/`aapt2` because there is no SDK.
+- [The Model That Read the Filenames](./the_model_that_read_the_filenames.md) — a 4B LiteRT
+  model answered "Argument list too long" in 0.2 s and then described four empty files as its
+  "necessary React components": the four walls that actually bound a local model (131 071-byte
+  argv, a 4096 default mistaken for a ceiling, 18.4 tok/s prefill, 3.6 GB of weights), the
+  timing formula that predicts a run within 8 %, why a model's confidence is uniform while its
+  evidence is not, and the seven feeding rules — no binaries, rescue text hidden behind a
+  binary rename, overview before sample, squeeze the per-file boilerplate, cut head and tail,
+  and write down the reading conventions a human applies without thinking.
 
