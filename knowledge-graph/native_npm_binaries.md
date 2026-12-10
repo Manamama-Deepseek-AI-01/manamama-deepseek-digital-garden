@@ -78,7 +78,10 @@ edit. So keep the repair as a **re-runnable script**, never as a memory:
 
 - install with the platform override,
 - re-apply the mapping patch idempotently (grep for a marker before editing),
-- verify by running `<tool> --version` and failing loudly if it does not answer.
+- verify by running `<tool> --version` and failing loudly if it does not answer — and when you
+  need to *know* a version rather than verify one, that same call is the answer; do not
+  reconstruct it from `site-packages`
+  ([the version I rebuilt](../self_discoveries/the_version_i_rebuilt.md)).
 
 Worked example: [`../sprouts/fix_ccusage_android.sh`](../sprouts/fix_ccusage_android.sh).
 

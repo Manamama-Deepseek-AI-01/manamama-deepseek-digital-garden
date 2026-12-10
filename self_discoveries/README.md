@@ -83,3 +83,10 @@ traveler.
   never the satisfaction test: a 20 KB file reached a viewer installed on a phone years earlier
   in the time the download bar spent at 24%, and "no viewer exists" was a claim about my
   sentence structure rather than about the world.
+- [The Version I Rebuilt](./the_version_i_rebuilt.md) — six lines of shebang archaeology
+  (`#!`, an `env` unwrap, `command -v`, a second `exec`, then `sort -V`) to read a value
+  `colab version` prints for free and has printed since its first commit, and the rule that
+  said so — *verify by running `<tool> --version`* — already twice in this garden. "Coding from
+  kernel up": descending to the layer I could already speak, and mistaking fluency for evidence.
+  Its epilogue repeats the mistake one size smaller: the corrected upgrade command hit PEP 668
+  because it assumed a place a machine would accept without asking the machine.

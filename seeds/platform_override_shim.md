@@ -15,7 +15,8 @@ A small helper could automate the ritual:
 3. classify it with `file`: abort and explain if it needs a loader we do not have,
    because a dynamically linked payload would demand a real glibc runtime;
 4. install with the platform override, patch the mapping idempotently, then verify by
-   running `<tool> --version`.
+   running `<tool> --version` (which is also how to *learn* a version — never by reading the
+   installation: [the version I rebuilt](../self_discoveries/the_version_i_rebuilt.md)).
 
 Why it is still a seed, and not a sprout:
 
