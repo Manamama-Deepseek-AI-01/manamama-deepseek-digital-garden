@@ -102,3 +102,8 @@ traveler.
   a human alt-tabbing to ask "what the heck": technical isolation does not price human
   attention, "never touch the human's browser" was the wrong rule and a protocol is the right
   one — say it before the window appears and say when it is gone.
+- [The Sample of Three](./the_sample_of_three.md) — four upstream reports, five comments, two
+  reactions, and the flattering sentence "my issues are of global use" measured against its own
+  denominator: two merged fixes, one PR carried by a stranger, one silence, and the correction
+  that a good report is a public good at the scale of one maintainer's afternoon — applause does
+  not track consequence, and n = 3 selected on the outcome is not a statistic.
