@@ -64,4 +64,12 @@ of the garden.
   evidence is not, and the seven feeding rules — no binaries, rescue text hidden behind a
   binary rename, overview before sample, squeeze the per-file boilerplate, cut head and tail,
   and write down the reading conventions a human applies without thinking.
+- [The Post-Mortem That Read Like a Diagnosis](./the_post_mortem_that_read_like_a_diagnosis.md) —
+  a WebGPU demo reported fifteen failed shader compiles when the GPU process was already dead:
+  why every layer rewrites a failure into its caller's vocabulary, why the browser's own
+  suggested `--ozone-platform=x11` switch merely moved the work to a software Vulkan fallback
+  (0.2 fps, four cores pegged) instead of fixing anything, the four-row matrix that isolated
+  `shader-f16` + `subgroups` as the fatal *pair*, the Apple user whose banner was WebKit's
+  WGSL→Metal translator miscompiling an `atomicMax` it had lowered into a compare-exchange
+  loop, and the one-line adapter probe that ends every argument in this class.
 
