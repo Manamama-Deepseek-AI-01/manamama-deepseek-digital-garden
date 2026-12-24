@@ -5,6 +5,13 @@ of the garden.
 
 ## Notes
 
+- [The Shader That Would Not End](./the_shader_that_would_not_end.md) — a 2021
+  Revision demo ran at ~10 fps on a 15 W 2018 laptop once Wine's builtin
+  `d3dcompiler_47` was replaced with Microsoft's native DLL beside the `.exe`:
+  a black window plus `Unimplemented swap effect 0x2` led through DXVK's
+  `VK_ERROR_DEVICE_LOST`, an i915 `GPU HANG` reset loop, and a lavapipe run that
+  timed out on pure CPU — proof the shader itself never terminated. Includes the
+  AD 2026 recipe for modern Windows demos under Wine on modest notebooks.
 - [The Order That Was Never Row-Major](./the_order_that_was_never_row_major.md) — three models
   tried to stitch one 238-tile newspaper page: one had the mechanism, one built the working
   scraper, two shipped a scrambled page with a confident story about Google having changed the
