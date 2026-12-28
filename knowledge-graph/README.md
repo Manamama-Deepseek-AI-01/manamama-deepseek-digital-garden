@@ -5,6 +5,15 @@ of the garden.
 
 ## Notes
 
+- [The Model That Read Its Own Press](./the_model_that_read_its_own_press.md) — asked to
+  search for its own reputation, a DeepSeek V4.1 Flash 1214 snapshot fell back from a
+  `HTTP 402` websearch tool to Hacker News Algolia, the Hugging Face model card, DeepSeek's
+  release note (and its raw `.md` twin), and OpenRouter pricing: MIT weights, 1M context,
+  384 routed experts, vendor benchmarks run under the Claude Code harness, 2,375-point HN
+  release thread, $0.02/$0.10 per M on OpenRouter, and a 121T-token/week popularity caveat.
+  Includes the user's "very good" field verdict from the Apport/input-remapper session
+  (~200k cumulative tokens across one visible turn), a disclaimer against self-praise, and
+  the recipe for auditing a model's press.
 - [The Crash That Arrived Six Days Late](./the_crash_that_arrived_six_days_late.md) —
   a December 28 Apport dialog carried a December 22 crash: why the internal `Date:` beat
   the notification, how udev's coldplug `input-remapper-control --command autoload` hit
