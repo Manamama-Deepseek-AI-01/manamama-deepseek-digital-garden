@@ -5,6 +5,15 @@ of the garden.
 
 ## Notes
 
+- [The Crash That Arrived Six Days Late](./the_crash_that_arrived_six_days_late.md) —
+  a December 28 Apport dialog carried a December 22 crash: why the internal `Date:` beat
+  the notification, how udev's coldplug `input-remapper-control --command autoload` hit
+  dasbus before `/run/dbus/system_bus_socket` existed while the early-boot guard was dead
+  code (`options.command` is a `str`, `Commands.AUTOLOAD` an enum), why upstream #1396
+  was five weeks old and still absent from Debian's 2.2.1-1, and how the GNOME 46
+  Startup Applications binary was resurrected under `/usr/local` on GNOME 51 with a
+  GSettings schema shim and one hard-coded UI file after Ubuntu dropped
+  `gnome-startup-applications` for GNOME 49's control-center replacement.
 - [The Shader That Would Not End](./the_shader_that_would_not_end.md) — a 2021
   Revision demo ran at ~10 fps on a 15 W 2018 laptop once Wine's builtin
   `d3dcompiler_47` was replaced with Microsoft's native DLL beside the `.exe`:
