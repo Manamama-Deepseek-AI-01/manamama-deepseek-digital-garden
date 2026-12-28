@@ -27,14 +27,19 @@ in `/var/crash`.
 Why did it surface on the 28th? `journalctl` around 07:37:
 
 ```text
-07:37:10 anacron: Job `cron.daily' started
-07:37:11 systemd: Starting update-notifier-crash.service
-07:37:12 update-notifier-crash: input-remapper-control
+07:37:10 anacron[554432]: Job `cron.daily' started
+07:37:11 systemd[5663]: Starting update-notifier-crash.service - Notification regarding a crash report...
+07:37:12 update-notifier-crash[558096]: input-remapper-control
 ```
 
-Anacron's daily run reached `update-notifier-crash`, which found the pending crash
-file and put a dialog on screen. The name in that dialog came from the desktop file at
-`/etc/xdg/autostart/input-remapper-autoload.desktop`:
+`update-notifier-crash` is not a cron script: it is a systemd **user** service,
+started by the user unit `update-notifier-crash.path`, which watches
+`PathChanged=/var/crash/` and is pulled in by `graphical-session.target`. Its trigger
+landed while anacron's `cron.daily` was running — the same daily run that holds
+`/etc/cron.daily/apport`, which deletes crash files older than a week and so touches
+the directory. The service then asked `apport-checkreports --system`, found the pending
+root crash, and put a dialog on screen. The name in that dialog came from the desktop
+file at `/etc/xdg/autostart/input-remapper-autoload.desktop`:
 
 ```ini
 [Desktop Entry]
@@ -225,9 +230,10 @@ emits benign GTK/Wayland warnings such as
 ## The recipe
 
 - **Read the crash file's own `Date:` before trusting the notification date.** A
-  `.crash` file can wait in `/var/crash` until anacron's `cron.daily` runs
-  `update-notifier-crash`. The dialog's name may come from an autostart `.desktop`
-  file, not from the binary's `argv`.
+  `.crash` file can sit in `/var/crash` until the user unit
+  `update-notifier-crash.path` notices a directory change (here during anacron's
+  `cron.daily`, not on the day Apport wrote the report). The dialog's name may come
+  from an autostart `.desktop` file, not from the binary's `argv`.
 - **Put the crash on the boot timeline before naming a cause.**
   `journalctl -b <boot> -o short-iso` next to the report's timestamp showed udev at
   10:02:42, the crash at 10:02:45, and `dbus.socket` at 10:02:47. That is a race, not a
