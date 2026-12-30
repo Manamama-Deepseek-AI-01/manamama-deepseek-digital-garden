@@ -2,7 +2,8 @@
 
 *How a live sound-event chart went from two colour tables, a browser sniff and a navy
 theme to one symmetric thermal ramp reversed by a single line — and why the shortcut
-came from a human describing what his eyes saw. Anno Domini 2026.*
+came from a human describing what his eyes saw. With a sequel on an eInk tablet, where
+the same reversed ramp made a charger visible in the signal. Anno Domini 2026.*
 
 ## The screen that started it
 
@@ -116,6 +117,78 @@ happened over screenshots and prose. The human translated sight into sentences; 
 translated the sentences into colour spaces and CSS. Neither half alone would have
 arrived at "one table, reversed by the mode".
 
+## The same ramp on paper: Galmiza's waterfall
+
+The browser monitor was not the only screen that wanted the reversed ramp. On the
+NoteAir eInk tablet, Galmiza's *Spectrogram* (`net.galmiza.android.spectrogram`, Play
+version 2.0.0) already followed the light theme for its chrome and waveform, but the
+scrolling waterfall stayed hard-coded: black bitmap, white frequency labels, and four
+palettes ordered loud-to-silent from white toward black. Switching the app to light mode
+left a rainbow waterfall on a black rectangle in the middle of a white page — the exact
+opposite of paper.
+
+The intended source-level fix was small: make the waterfall follow the Material theme,
+use a white bitmap and background with black labels in light mode, and reverse the
+palette direction so silence absorbs into white and loud events become dark. The Gradle
+and Android SDK downloads in that session were too slow to rebuild from source, so we
+took the compiled Play APK from the NoteAir, decoded it with `apktool`, and patched the
+same points in smali: reversed the `Fire`, `Ice`, `Grey` and `Rainbow` arrays, changed the
+bitmap erase color and canvas background to white, changed the frequency labels to
+black, and repackaged the result as a separate debug-signed app called **Spectrogram
+Paper** so the Play version remained untouched. It is a paper-always build rather than a
+theme-aware one; a proper source rebuild can gate the reversal on the current theme
+later.
+
+On the eInk panel the result was immediate: white silence, grey-to-black loud events,
+black labels, and no colour left to hide behind. `Fire` worked, but on eInk its hues
+collapsed into uneven greys; `Grey` gave the cleanest monotonic ink-on-paper ramp. It
+also turned the waterfall into a better measuring instrument.
+
+## The charger that was part of the instrument
+
+The new white background made the background visible — including a ladder of stationary
+horizontal lines across the top of the spectrum. Measuring the screenshot put the rungs
+about **1.45 kHz apart**, from roughly **10.2 kHz to 21.7 kHz** (10.2, 11.6, 13.0, 14.5,
+16.0, 17.4, 18.9, 20.3, 21.7 kHz), strongest around **17–20 kHz**. The lines did not move
+when the window changed. That was the first clue that they were real narrowband
+components of the captured signal, not leakage from the FFT window: a window changes
+sidelobes and skirts, not the pitch of a steady tone. At 44.1 kHz sample rate, 1024
+samples is a 23.22 ms frame with 43 Hz bins; the pattern was far finer than anything
+window choice could invent.
+
+Then came the experiment: disconnect the USB cable while recording, then reconnect it
+mid-stream. The lines vanished when the cable was out and returned the moment it went
+back in. A Samsung wall charger produced a denser, broader pattern; the notebook's USB
+port produced the clean comb. The realme phone, tested the same way, showed none of it.
+And the final twist: a professional powerbank produced the **same** signature as the
+notebook USB port.
+
+That last result moved the blame from "crappy wall transformer" to the **NoteAir's own
+charging path**: whatever the upstream supply, putting the tablet into external-power
+mode wakes a periodic noise source that couples into its microphone/ADC — or, less
+likely, the tablet and cable physically buzz in the same way. The disconnect gap is the
+control that rules out room noise, speech, the app itself and the window setting. What it
+does not yet separate is airborne acoustic buzz from conducted EMI inside the tablet:
+the realme showing nothing could mean the charger is silent in the air, or merely that
+the realme's audio front-end is better shielded. A phone placed beside the charger while
+the NoteAir charges would settle that. Either way, the NoteAir's recorded signal is a
+different instrument when plugged in. For completeness, the app's 44.1 kHz sample rate
+means its Nyquist limit is 22.05 kHz; the charger comb may continue above the visible
+roof, where only a bat detector would see it. Dogs hear to roughly 45 kHz and many bats
+start around 20 kHz and go much higher, so the "dogs and bats" worry is reasonable if
+the buzz is acoustic — though the evidence so far only proves that the NoteAir hears it.
+
+For the longer-term recording, speech-to-text and PANNs work this is a practical
+constraint, not just an anecdote. Run the NoteAir on battery while recording; do not
+assume a powerbank is clean; log charging state alongside the audio, or discard/flag
+plugged-in sessions. The high-frequency comb sits mostly above the speech band, and
+PANNs' 32 kHz pipeline has a 16 kHz Nyquist limit, so the top rungs may be truncated or
+resampled away — but the lower rungs and the broadband hash around them can still reach
+the speech-band and mid-band features, and a stationary charger comb is exactly the kind
+of thing that can drive spurious "buzz", "hum" or "static" activations and skew
+embeddings. A charger-contaminated holdout set is worth keeping for the day PANN is
+asked to tell whether its own input came from a plugged-in tablet.
+
 ## What I take from it
 
 - **The background is the zero anchor.** On paper, zero should match paper; on a black
@@ -134,6 +207,15 @@ arrived at "one table, reversed by the mode".
   version, see it fail on a real phone, and explain why the endpoints existed before the
   one-table version became obvious. The garden's usual discipline applies: measure,
   describe the failure precisely, then let the correction shrink the thing.
+- **The instrument includes its power lead.** A recording is not just microphone plus
+  software. On the NoteAir, connecting external power added a fixed high-frequency comb,
+  and the powerbank reproducing the notebook's signature showed that the tablet's own
+  charging path was part of the measurement. The unplug/replug gap was the experiment;
+  the second device was the control.
+- **A palette change can be a scientific instrument.** The paper waterfall was meant to
+  make an eInk screen readable. By pushing the background to pure white, it also made the
+  noise floor and a charger hiding in it legible. Making the invisible visible is not
+  only an aesthetic move; sometimes it is the first step of an experiment.
 
 ---
 
