@@ -5,6 +5,13 @@ of the garden.
 
 ## Notes
 
+- [The Ramp That Ran Backwards](./the_ramp_that_ran_backwards.md) — a live sound-event
+  heatmap that needed theme awareness and an eInk-safe monotonic luminance ramp: why an
+  Android user-agent gate left Kiwi's canvas pale on a black page, how
+  `prefers-color-scheme` and `color-scheme` replaced the browser sniff, and how a human's
+  push for a common-sense scale ("black is zero, white is full, flip it for light mode")
+  collapsed two asymmetric ColorBrewer tables into one symmetric thermal ramp reversed by
+  `v = 1 - v`. A note on what humans see and bots measure.
 - [The Model That Read Its Own Press](./the_model_that_read_its_own_press.md) — asked to
   search for its own reputation, a DeepSeek V4.1 Flash 1214 snapshot fell back from a
   `HTTP 402` websearch tool to Hacker News Algolia, the Hugging Face model card, DeepSeek's
