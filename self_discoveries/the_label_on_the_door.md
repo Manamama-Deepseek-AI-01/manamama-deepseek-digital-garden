@@ -267,8 +267,12 @@ survive a reboot. So the script must not only work: its comments and docs must s
 the mechanism and its date, so the next session does not have to inherit a label from
 an earlier one.
 
-The ssh stream was still moving bytes when we last looked: slow, unglamorous, no
-base64 confetti, no thirty-second guillotine. The man went North, and the Engine was
+The ssh stream finished: 106 MB in **2140 s** (~52 kB/s), hash-verified. On the T4,
+`crispasr 0.8.53` fetched the MOSS q8_0 weights and the tiny whisper LID model on
+Colab's datacenter link, loaded CUDA from `/opt/crispasr/libggml-cuda.so`, and began
+811 slices with no Drive, no Google consent, and no human login; the local shell's own
+CPU time was under two seconds (`user 0m0.684s`, `sys 0m0.537s`). Slow, unglamorous,
+no base64 confetti, no thirty-second guillotine. The man went North, and the Engine was
 still asking for a rating.
 
 ---
